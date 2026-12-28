@@ -135,12 +135,12 @@ test('tablet forecast date/time and temperature captions form one large button',
   const d=i._renderForecastItem(daily,range,'daily');
   const heading=/<button[^>]*class="forecast-heading forecast-detail-trigger"[\s\S]*?<\/button>/.exec(d)?.[0];
   assert.ok(heading); assert.match(heading,/class="forecast-time"/); assert.match(heading,/class="forecast-date"/);
-  assert.match(heading,/class="forecast-temp-caption">均温-12.3°/);
+  assert.match(heading,/class="forecast-temp-caption"><span>均温<\/span><strong>-12.3°/);
   assert.doesNotMatch(heading,/information-outline/);
   assert.match(d,/class="forecast-rain-probability">昼95%/);
   assert.match(d,/最大阵风|昼阵风/); assert.match(d,/123.5km\/h/);
   const h=i._renderForecastItem({...daily,datetime:todayString()+' 12:00',apparent_temperature:-12.3},range,'hourly');
-  assert.match(h,/class="forecast-time">12:00/); assert.match(h,/class="forecast-temp-caption">体感-12.3°/);
+  assert.match(h,/class="forecast-time">12:00/); assert.match(h,/class="forecast-temp-caption"><span>体感<\/span><strong>-12.3°/);
   const m=i._renderForecastItem(daily,range,'minutely');
   assert.doesNotMatch(m,/forecast-detail-trigger|forecast-temp-caption/);
   i.entity={attributes:{daily_forecast:Array.from({length:7},()=>daily)}};
@@ -159,4 +159,15 @@ test('curve uses layout geometry rather than scaled screen coordinates', () => {
   assert.equal(canvas.style.top,'74px'); assert.equal(canvas.style.width,'232px'); assert.equal(canvas.style.height,'124px');
   assert.deepEqual(points[0],[56,26]);
   assert.deepEqual(points[1],[56,102]);
+});
+
+test('tablet metric typography separates the number and unit without changing labels', () => {
+  const i=card();
+  const rendered=i._renderMetricReading('12.4km/h · 3级').join('');
+  assert.match(rendered,/class="metric-number">12.4<\/span>/);
+  assert.match(rendered,/class="metric-unit">km\/h<\/span>/);
+  assert.match(rendered,/secondary-reading/);
+  assert.match(rendered,/class="metric-number">3<\/span>/);
+  assert.match(i._renderMetricReading('0% · -2°').join(''),/compact-unit/);
+  assert.match(i._renderMetricReading('--').join(''),/--/);
 });

@@ -59,3 +59,7 @@ HA chooses an existing `new-weather-card.js.gz` when the browser advertises gzip
 - Larger labels and values in the tablet card, forecast and detail panels; separate weekday/time, date and mean/feels-like temperature rows. Full heading opens daily/hourly details (including date itself), no tiny information icon. Minute mode remains non-interactive.
 - Rain amount/probability and gust label/value use separate rows. Daily columns fit the available width at a readable minimum of 104 CSS px, then scroll; hourly/minute retain horizontal scrolling. Temperature curves use unscaled layout coordinates and the actual plot area to stay aligned at browser/CSS zoom.
 - Frontend-only, no API or historical source changes; compressed JS is shipped alongside source.
+
+### New Weather 1.2.0-beta.4: typography refinement
+- Deliberate 13/16/18 px label, reading, heading hierarchy, regular/medium weights, localized system font stack, looser line-height and small consistent spacing. Metric numbers and units are separate visual elements with unchanged accessible readings. Forecast headings align across all days; date/temperature remain separate while the full header is a transparent touch target.
+- Softer secondary text, less nested chrome, aligned forecast amount/gust labels, and readable AQI status chip. Existing colors, layout, entity IDs, data and API cadence remain intact.
