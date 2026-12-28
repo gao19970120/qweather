@@ -171,3 +171,12 @@ test('tablet metric typography separates the number and unit without changing la
   assert.match(i._renderMetricReading('0% · -2°').join(''),/compact-unit/);
   assert.match(i._renderMetricReading('--').join(''),/--/);
 });
+
+test('tablet keeps the original 350 font weight throughout, including semantic strong tags', () => {
+  const css=String(Card.styles);
+  const weights=[...css.matchAll(/font-weight:\s*([^;]+);/g)].map(m=>m[1]);
+  assert.ok(weights.length>10);
+  assert.ok(weights.every(weight=>weight==='350'));
+  assert.match(css,/strong, b\s*\{\s*font-weight: 350;/);
+  assert.match(css,/font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;/);
+});

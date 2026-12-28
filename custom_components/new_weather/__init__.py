@@ -25,7 +25,7 @@ async def _async_setup_card_resource(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths([
         StaticPathConfig("/new_weather", str(www_path), False)
     ])
-    add_extra_js_url(hass, "/new_weather/new-weather-card.js?v=1.2.0-beta.4")
+    add_extra_js_url(hass, "/new_weather/new-weather-card.js?v=1.2.0-beta.5")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

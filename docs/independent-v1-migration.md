@@ -63,3 +63,6 @@ HA chooses an existing `new-weather-card.js.gz` when the browser advertises gzip
 ### New Weather 1.2.0-beta.4: typography refinement
 - Deliberate 13/16/18 px label, reading, heading hierarchy, regular/medium weights, localized system font stack, looser line-height and small consistent spacing. Metric numbers and units are separate visual elements with unchanged accessible readings. Forecast headings align across all days; date/temperature remain separate while the full header is a transparent touch target.
 - Softer secondary text, less nested chrome, aligned forecast amount/gust labels, and readable AQI status chip. Existing colors, layout, entity IDs, data and API cadence remain intact.
+
+### New Weather 1.2.0-beta.5: original light font weights
+- Restore the tablet card's original font family and uniform 350 weight, including numeric values, selected tabs, forecast titles, status and semantic strong tags. Keep the previously verified layout, font sizes, touch targets, forecast curve and data handling unchanged.
