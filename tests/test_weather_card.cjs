@@ -92,3 +92,10 @@ test('detail opens, closes with escape and pointer capture skips detail trigger'
   i._handleForecastPointerDown({target:{closest:() => ({})},currentTarget:{setPointerCapture(){captured=true;}}});
   assert.equal(captured,false);
 });
+
+
+test('precompressed HA asset decodes exactly to the current JS', () => {
+  const js = path.join(__dirname,'../custom_components/new_weather/www/new-weather-card.js');
+  const zlib = require('node:zlib');
+  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(js+'.gz')), fs.readFileSync(js));
+});
