@@ -5,6 +5,7 @@ QWeather 服务模块
 import logging
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.entity_registry import async_get as get_entity_registry
 from homeassistant.helpers import config_validation as cv
@@ -82,6 +83,8 @@ async def async_setup_services(hass: HomeAssistant):
 
             # 强制更新底层数据，传递当前时间而不是None
             await weather_entity._data.async_update(now=dt_util.now(), force_update=True)
+            current_updated = weather_entity._data._current_updated_this_cycle
+            failures = weather_entity._data._retry_state.snapshot()
 
             # 更新实体状态（从 _data 获取最新数据）
             weather_entity._condition = weather_entity._data._condition
@@ -113,10 +116,19 @@ async def async_setup_services(hass: HomeAssistant):
             # 异步调度状态更新
             weather_entity.async_write_ha_state()
 
-            _LOGGER.info(f"成功更新实体: {entity_id}")
-            _LOGGER.info("*************************************************")
         except Exception as e:
-            _LOGGER.error(f"更新实体 {entity_id} 失败: {e}", exc_info=True)
+            _LOGGER.error("QWeather manual refresh failed: %s", type(e).__name__)
+            raise HomeAssistantError("QWeather manual refresh failed") from None
+
+        if not current_updated:
+            failure = failures.get("global") or failures.get("_current")
+            category = failure["category"] if failure else "no_new_data"
+            # Do not claim success when a server limit prevented a new request.
+            raise HomeAssistantError("QWeather current weather not updated: " + category)
+        if failures:
+            _LOGGER.warning("QWeather manual refresh completed with some API errors")
+        else:
+            _LOGGER.info("QWeather manual refresh completed")
 
     # 注册服务
     hass.services.async_register(

@@ -22,6 +22,7 @@ def load(name):
 
 auth = load("auth")
 v1 = load("weather_v1")
+api_errors = load("api_errors")
 
 def decode(data):
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
@@ -175,15 +176,15 @@ class ConfigurationProbeTests(unittest.TestCase):
             return FakeResponse()
         tree=ast.parse((ROOT/"config_flow.py").read_text(encoding="utf8"))
         node=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="_validate_credentials")
-        ns={"requests":SimpleNamespace(get=get,exceptions=requests.exceptions),"AuthProvider":auth.AuthProvider,"normalize_host":auth.normalize_host,"CONF_HOST":"host"}
+        ns={"requests":SimpleNamespace(get=get,exceptions=requests.exceptions),"AuthProvider":auth.AuthProvider,"normalize_host":auth.normalize_host,"InvalidHostError":auth.InvalidHostError,"classify_response":api_errors.classify_response,"CONF_HOST":"host"}
         exec(compile(ast.Module(body=[node],type_ignores=[]),str(ROOT/"config_flow.py"),"exec"),ns)
         cfg={"host":"example.re.qweatherapi.com","api_key":"synthetic"}
         v=ns["_validate_credentials"]
-        for code,expected in ((200,None),(401,"invalid_auth"),(403,"invalid_auth"),(429,"quota"),(402,"quota"),(500,"communication")):
+        for code,expected in ((200,None),(401,"invalid_auth"),(403,"forbidden"),(429,"rate_limit"),(402,"no_credit"),(500,"server_error")):
             status[0]=code
             with self.subTest(code=code): self.assertEqual(v(cfg),expected)
         self.assertTrue(all("/weather/v1/current/" in url and "synthetic" not in url and not kw["allow_redirects"] for url,kw in calls))
-        self.assertEqual(v({**cfg,"host":"wrong.example"}),"invalid_auth")
+        self.assertEqual(v({**cfg,"host":"wrong.example"}),"invalid_host")
 
 
 class PipelineTests(unittest.IsolatedAsyncioTestCase):
@@ -207,9 +208,15 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                "weatherHourly":[{"icon":"100","text":"晴","wind360":45,"windDir":"东北","windScale":2,"windSpeed":4}]}
         calls=[]
         failures=set()
+        http_failures={}
+        clock=[fixed]
+        class TestDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None): return clock[0] if tz is None else clock[0].astimezone(tz)
 
         class Response:
-            def __init__(self, data): self.data=data; self.status=200
+            def __init__(self, data, status=200, headers=None):
+                self.data=data; self.status=status; self.headers=headers or {}
             async def __aenter__(self): return self
             async def __aexit__(self,*args): pass
             def raise_for_status(self): pass
@@ -223,6 +230,8 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             def get(self,url,**kwargs):
                 path=urlsplit(url).path
                 calls.append((path,self.headers,kwargs))
+                if path in http_failures:
+                    return Response(*http_failures[path])
                 if path in failures: return Response({"bad":True})
                 if "/current/" in path: return Response(current)
                 if "/daily/" in path: return Response({"days":[day()]})
@@ -235,9 +244,9 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         fake=SimpleNamespace(ClientTimeout=lambda **k:None,TCPConnector=lambda **k:None,ClientSession=Session,ClientError=OSError)
         const=load("const")
         condition=load("condition")
-        ns={**vars(const),**vars(condition),"__name__":__name__,"asyncio":asyncio,"aiohttp":fake,"datetime":datetime,"timedelta":timedelta,"dataclass":dataclass,
+        ns={**vars(const),**vars(condition),"__name__":__name__,"asyncio":asyncio,"aiohttp":fake,"datetime":TestDateTime,"timedelta":timedelta,"dataclass":dataclass,
             "dt_util":SimpleNamespace(now=lambda:fixed,as_local=lambda dt:dt.astimezone(tz)),
-            "weather_v1":v1,"optional_float":v1.optional_float,"optional_int":v1.optional_int,"_LOGGER":logging.getLogger("test-qw")}
+            "weather_v1":v1,"api_errors":api_errors,"optional_float":v1.optional_float,"optional_int":v1.optional_int,"_LOGGER":logging.getLogger("test-qw")}
         tree=ast.parse((ROOT/"weather.py").read_text(encoding="utf8"))
         names={"Forecast","HourlyForecast","WarningData","MinutelyForecast","WeatherData"}
         module=ast.Module(body=[node for node in tree.body if isinstance(node,ast.ClassDef) and node.name in names],type_ignores=[])
@@ -254,6 +263,28 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(headers.get("X-QW-Api-Key")=="synthetic" and kwargs.get("allow_redirects") is False for _,headers,kwargs in calls))
         failures.add(urlsplit(obj.now_url).path)
         await obj.async_update(fixed,force_update=True)
+        self.assertEqual(obj._native_temperature,5.5)
+        self.assertEqual(sum("/historical/" in path for path,_,_ in calls),1)
+        self.assertEqual(obj._retry_state.snapshot()["_current"]["category"], "invalid_response")
+        count=sum("/current/" in path for path,_,_ in calls)
+        await obj.async_update(fixed,force_update=True)
+        self.assertEqual(sum("/current/" in path for path,_,_ in calls),count)
+        # After backoff, a 403 Invalid Host locks all routes. Even force
+        # overrides must not retry until the backoff expires.
+        failures.clear()
+        clock[0] += timedelta(minutes=2)
+        http_failures[urlsplit(obj.now_url).path]=({"error":{"status":403,"type":"https://dev.qweather.com/docs/resource/error-code/#invalid-host","title":"Invalid Host"}},403,{})
+        await obj.async_update(clock[0],force_update=True)
+        self.assertEqual(obj._retry_state.snapshot()["global"]["category"],"invalid_host")
+        count=len(calls)
+        await obj.async_update(clock[0],force_update=True)
+        self.assertEqual(len(calls),count)
+        self.assertEqual(obj._native_temperature,5.5)
+        # Recovery clears diagnostic errors and allows normal updates.
+        clock[0] += timedelta(hours=3)
+        http_failures.clear()
+        await obj.async_update(clock[0],force_update=True)
+        self.assertEqual(obj._retry_state.snapshot(),{})
         self.assertEqual(obj._native_temperature,5.5)
         self.assertEqual(sum("/historical/" in path for path,_,_ in calls),1)
 

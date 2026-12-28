@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -16,13 +17,23 @@ JWT_FIELDS = ("jwt_developer_id", "jwt_project_id", "jwt_key_id", "jwt_private_k
 SECRET_FIELDS = ("api_key", "jwt_private_key")
 
 
+class InvalidHostError(ValueError):
+    """A malformed or unsupported QWeather API host."""
+
+
 def normalize_host(value: str) -> str:
     host = str(value or "").strip().lower()
-    parsed = urlsplit("https://" + host)
-    if parsed.netloc != host or parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password or parsed.port:
-        raise ValueError("Invalid QWeather API host")
+    try:
+        parsed = urlsplit("https://" + host)
+        invalid = (parsed.netloc != host or parsed.path or parsed.query or parsed.fragment
+                   or parsed.username or parsed.password or parsed.port)
+    except ValueError:
+        raise InvalidHostError("Invalid QWeather API host") from None
+    labels = host.split(".")
+    if invalid or len(host) > 253 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels):
+        raise InvalidHostError("Invalid QWeather API host")
     if host not in {"api.qweather.com", "devapi.qweather.com", "geoapi.qweather.com"} and not host.endswith(".qweatherapi.com"):
-        raise ValueError("Use the QWeather API host assigned in the console")
+        raise InvalidHostError("Use the QWeather API host assigned in the console")
     return host
 
 

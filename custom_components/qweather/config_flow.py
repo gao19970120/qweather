@@ -28,7 +28,9 @@ from .const import (
     )
 import voluptuous as vol
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
-from .auth import AUTH_TYPE, JWT, API_KEY, JWT_FIELDS, AuthProvider, merge_auth, normalize_host
+from .auth import AUTH_TYPE, JWT, API_KEY, JWT_FIELDS, AuthProvider, merge_auth, normalize_host, InvalidHostError
+
+from .api_errors import classify_response
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,27 +63,32 @@ def _credential_schema(mode, config, saved=None):
 
 
 def _validate_credentials(config):
-    """Return a safe validation category, never a response body or credential."""
+    """Probe v1 and classify errors; never return response text or credential."""
     try:
-        headers = AuthProvider(config).headers()
         host = normalize_host(config.get(CONF_HOST))
+        headers = AuthProvider(config).headers()
+    except InvalidHostError:
+        return "invalid_host"
+    except ValueError:
+        return "invalid_auth"
+    try:
         response = requests.get(
             f"https://{host}/weather/v1/current/39.92/116.41",
             headers=headers, timeout=10, allow_redirects=False,
         )
-        if response.status_code in (401, 403):
-            return "invalid_auth"
-        if response.status_code in (402, 429):
-            return "quota"
-        if response.status_code != 200:
-            return "communication"
-        result = response.json()
-        if not isinstance(result, dict) or "validTime" not in result or "temperature" not in result:
-            return "communication"
+    except requests.exceptions.Timeout:
+        return "timeout"
     except requests.exceptions.RequestException:
         return "communication"
+    try:
+        result = response.json()
     except ValueError:
-        return "invalid_auth"
+        result = None
+    failure = classify_response(response.status_code, result)
+    if failure:
+        return failure.category
+    if not isinstance(result, dict) or "validTime" not in result or "temperature" not in result:
+        return "invalid_response"
     return None
 
 
@@ -119,6 +126,8 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 config = merge_auth({}, {**user_input, AUTH_TYPE: mode})
+            except InvalidHostError:
+                errors["base"] = "invalid_host"
             except ValueError:
                 errors["base"] = "invalid_auth"
             else:
@@ -397,6 +406,8 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                 try:
                     updated = merge_auth(saved_config, {**user_input, AUTH_TYPE: mode})
                     updated[CONF_UPDATE_INTERVAL] = int(updated[CONF_UPDATE_INTERVAL])
+                except InvalidHostError:
+                    errors["base"] = "invalid_host"
                 except (ValueError, KeyError):
                     errors["base"] = "invalid_auth"
                 else:

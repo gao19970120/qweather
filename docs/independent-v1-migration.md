@@ -30,3 +30,10 @@
 New and existing entries first select JWT or API Key, then show only that method's fields plus common configuration. New entries prefer JWT; existing entries default to their current method. Stored secrets are never prefilled, may be left blank only when preserving the selected mode, and are not reused after switching modes. A failed validation does not save the new credentials.
 
 Form regression tests use voluptuous: `python -m pip install voluptuous` in a test environment, then `python -m unittest discover -s tests`.
+
+
+### 7.0.0-beta.3: authentication and API errors
+
+- Follow the [QWeather problem JSON error codes](https://dev.qweather.com/docs/resource/error-code/), distinguishing invalid Host (403), unauthorized (401), credential restrictions, insufficient credit, overdue bills, monthly allowance, rate limits, network errors and invalid responses. Unknown error bodies use a safe HTTP fallback; no raw body, full URL, token or private key is logged.
+- Keep the last successful state on transient failures and publish a non-secret `api_errors` attribute. Backoff is per endpoint, except credential/account failures and rate limits that pause all routes in that config entry. Respect Retry-After and do not bypass a backoff with manual refresh. Successful requests clear the corresponding error. No extra polling or refresh cadence changes.
+- User decision 2026-12-28: keep historical weather unchanged until the new Time Machine API is officially available. Continue using the legacy yesterday API and in-memory previous-hour samples; persistent history and historical provider redesign are deferred.

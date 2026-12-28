@@ -1,4 +1,4 @@
-VERSION = '2025.7.29'
+VERSION = '7.0.0-beta.3'
 ROOT_PATH = '/qweather-local'
 DEFAULT_NAME = "和风天气"
 DOMAIN = "qweather"

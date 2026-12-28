@@ -47,9 +47,25 @@
       }
     },
     "error": {
-      "communication": "Could not reach or validate the weather API",
-      "invalid_auth": "Invalid credentials or API host",
-      "quota": "Request quota or rate limit"
+      "communication": "Cannot connect to QWeather. Check the network and API Host.",
+      "invalid_auth": "Authentication failed. Check the API Key or JWT identifiers and private key, and ensure the Host belongs to the credential's account.",
+      "quota": "Request quota or rate limit",
+      "invalid_host": "Invalid or unauthorized API Host. Use the Host from the same QWeather account as the credential.",
+      "no_credit": "Insufficient account credit or quota. Check the QWeather console.",
+      "overdue": "QWeather reports an overdue bill. Check your account.",
+      "account_suspension": "The QWeather account is suspended.",
+      "security_restriction": "The request is blocked by credential restrictions. Check allowed APIs and applications.",
+      "forbidden": "The credential is not authorized for this API or data.",
+      "deprecated": "The requested API has been deprecated.",
+      "rate_limit": "Too many requests. Wait before trying again.",
+      "monthly_limit": "The monthly request allowance is exhausted.",
+      "invalid_location": "Location is unsupported or invalid.",
+      "data_not_available": "The requested data is not available.",
+      "not_found": "The API endpoint was not found.",
+      "invalid_request": "The API rejected the request parameters.",
+      "server_error": "QWeather server error. Try again later.",
+      "timeout": "The request timed out. Check network connectivity.",
+      "invalid_response": "QWeather returned an unexpected response."
     },
     "abort": {
       "single_instance_allowed": "Only a single configuration of Colorfulclouds Weather is allowed.",
@@ -104,10 +120,26 @@
       }
     },
     "error": {
-      "communication": "Could not reach or validate the weather API",
-      "invalid_auth": "Invalid credentials or API host",
+      "communication": "Cannot connect to QWeather. Check the network and API Host.",
+      "invalid_auth": "Authentication failed. Check the API Key or JWT identifiers and private key, and ensure the Host belongs to the credential's account.",
       "quota": "Request quota or rate limit",
-      "minutely_requires_hourly": "Minute precipitation requires hourly weather"
+      "minutely_requires_hourly": "Minute precipitation requires hourly weather",
+      "invalid_host": "Invalid or unauthorized API Host. Use the Host from the same QWeather account as the credential.",
+      "no_credit": "Insufficient account credit or quota. Check the QWeather console.",
+      "overdue": "QWeather reports an overdue bill. Check your account.",
+      "account_suspension": "The QWeather account is suspended.",
+      "security_restriction": "The request is blocked by credential restrictions. Check allowed APIs and applications.",
+      "forbidden": "The credential is not authorized for this API or data.",
+      "deprecated": "The requested API has been deprecated.",
+      "rate_limit": "Too many requests. Wait before trying again.",
+      "monthly_limit": "The monthly request allowance is exhausted.",
+      "invalid_location": "Location is unsupported or invalid.",
+      "data_not_available": "The requested data is not available.",
+      "not_found": "The API endpoint was not found.",
+      "invalid_request": "The API rejected the request parameters.",
+      "server_error": "QWeather server error. Try again later.",
+      "timeout": "The request timed out. Check network connectivity.",
+      "invalid_response": "QWeather returned an unexpected response."
     }
   }
 }

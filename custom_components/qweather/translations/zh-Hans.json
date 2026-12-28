@@ -82,10 +82,26 @@
       }
     },
     "error": {
-      "communication": "无法连接或校验天气接口",
+      "communication": "无法连接和风天气，请检查网络和 API Host。",
       "base": "启用分钟天气必须先启用小时天气",
-      "invalid_auth": "认证信息或 API Host 无效",
-      "quota": "请求额度或限额受限"
+      "invalid_auth": "身份认证失败：检查 API Key 或 JWT 的三个 ID、私钥以及凭据所属账号的 API Host。",
+      "quota": "请求额度或限额受限",
+      "invalid_host": "API Host 无效或与凭据所属账号不匹配。请使用同一和风天气账号控制台分配的 Host。",
+      "no_credit": "账户可用额度不足，请检查和风天气控制台。",
+      "overdue": "和风天气提示有逾期账单，请检查账户。",
+      "account_suspension": "和风天气账号已被冻结，请检查控制台。",
+      "security_restriction": "请求受到凭据安全限制，请检查允许的 API 和应用范围。",
+      "forbidden": "凭据无权访问该 API 或数据。",
+      "deprecated": "请求的 API 已弃用，请检查版本。",
+      "rate_limit": "请求过于频繁，请等待后重试。",
+      "monthly_limit": "本月请求额度已用尽。",
+      "invalid_location": "请求的位置无效或不支持。",
+      "data_not_available": "请求的数据暂不可用。",
+      "not_found": "API 路径不存在。",
+      "invalid_request": "API 请求参数无效。",
+      "server_error": "和风天气服务器异常，请稍后重试。",
+      "timeout": "请求超时，请检查网络连接。",
+      "invalid_response": "和风天气返回了无法识别的数据。"
     },
     "abort": {
       "single_instance_allowed": "仅允许单个配置.",
@@ -140,10 +156,26 @@
       }
     },
     "error": {
-      "communication": "无法连接或校验天气接口",
-      "invalid_auth": "认证信息或 API Host 无效",
+      "communication": "无法连接和风天气，请检查网络和 API Host。",
+      "invalid_auth": "身份认证失败：检查 API Key 或 JWT 的三个 ID、私钥以及凭据所属账号的 API Host。",
       "quota": "请求额度或限额受限",
-      "minutely_requires_hourly": "启用分钟天气必须先启用小时天气"
+      "minutely_requires_hourly": "启用分钟天气必须先启用小时天气",
+      "invalid_host": "API Host 无效或与凭据所属账号不匹配。请使用同一和风天气账号控制台分配的 Host。",
+      "no_credit": "账户可用额度不足，请检查和风天气控制台。",
+      "overdue": "和风天气提示有逾期账单，请检查账户。",
+      "account_suspension": "和风天气账号已被冻结，请检查控制台。",
+      "security_restriction": "请求受到凭据安全限制，请检查允许的 API 和应用范围。",
+      "forbidden": "凭据无权访问该 API 或数据。",
+      "deprecated": "请求的 API 已弃用，请检查版本。",
+      "rate_limit": "请求过于频繁，请等待后重试。",
+      "monthly_limit": "本月请求额度已用尽。",
+      "invalid_location": "请求的位置无效或不支持。",
+      "data_not_available": "请求的数据暂不可用。",
+      "not_found": "API 路径不存在。",
+      "invalid_request": "API 请求参数无效。",
+      "server_error": "和风天气服务器异常，请稍后重试。",
+      "timeout": "请求超时，请检查网络连接。",
+      "invalid_response": "和风天气返回了无法识别的数据。"
     }
   }
 }

@@ -23,7 +23,8 @@ from aiohttp.client_exceptions import ClientConnectorError
 from homeassistant.components import frontend
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
-from .auth import AuthProvider, normalize_host
+from .auth import AuthProvider, normalize_host, InvalidHostError
+from . import api_errors
 from . import weather_v1
 from .weather_v1 import optional_float, optional_int
 from math import gcd
@@ -124,8 +125,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     try:
         host = normalize_host(credentials.get(CONF_HOST, "api.qweather.com"))
         auth = AuthProvider(credentials)
-    except ValueError as err:
-        raise ConfigEntryError("Invalid QWeather authentication configuration") from err
+    except InvalidHostError:
+        raise ConfigEntryError("Invalid QWeather API Host; check the console settings") from None
+    except ValueError:
+        raise ConfigEntryError("Invalid QWeather authentication configuration") from None
     api_key = credentials.get(CONF_API_KEY)
     unique_id = config_entry.unique_id
     
@@ -150,17 +153,21 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         session = async_get_clientsession(hass)
         try:
             async with async_timeout.timeout(10):
-                response = await session.get(geo_url, headers=auth.headers(), allow_redirects=False)
-                if response.status != 200:
-                    _LOGGER.error(f"获取城市经纬度失败: {response.status}")
-                    return
-                data = await response.json()
-                if "location" not in data or len(data["location"]) == 0:
-                    _LOGGER.error(f"未找到城市: {city}")
-                    return
-                longitude = data["location"][0]["lon"]
-                latitude = data["location"][0]["lat"]
-                location = f"{longitude},{latitude}"
+                async with session.get(geo_url, headers=auth.headers(), allow_redirects=False) as response:
+                    try:
+                        data = await response.json()
+                    except (ValueError, aiohttp.ClientError):
+                        data = None
+                    failure = api_errors.classify_response(response.status, data)
+                    if failure:
+                        _LOGGER.error("QWeather geo lookup failed: %s (HTTP %s)", failure.category, failure.status)
+                        return
+                    if not isinstance(data, dict) or not data.get("location"):
+                        _LOGGER.error("QWeather geo lookup returned no location")
+                        return
+                    longitude = data["location"][0]["lon"]
+                    latitude = data["location"][0]["lat"]
+                    location = f"{longitude},{latitude}"
         except Exception as e:
             _LOGGER.error("City lookup failed: %s", type(e).__name__)
             return
@@ -244,12 +251,11 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     # 保存定时任务回调到hass.data，供卸载时使用
     hass.data[DOMAIN][unique_id]['update_listener'] = update_listener
     
-    if data._current:  # 检查是否有有效数据
-        async_add_entities([HeFengWeather(data, unique_id, name)], True)
-        _LOGGER.info(f"[{name}]成功添加天气实体")
-        _LOGGER.info("*************************************************")
-    else:
-        _LOGGER.error("未能获取有效天气数据，无法创建实体")
+    # Register even if the first request failed; the existing entity can recover
+    # on a later update rather than disappearing until another restart.
+    async_add_entities([HeFengWeather(data, unique_id, name)], True)
+    if not data._current:
+        _LOGGER.warning("QWeather initial current weather unavailable; entity will retry")
 
 class NoCityWeather(WeatherEntity):
     """无搜索城市实体，显示固定状态"""
@@ -386,6 +392,11 @@ class HeFengWeather(WeatherEntity):
         """attention No polling needed for a demo weather condition."""
         return True
     @property
+    def available(self):
+        """Retain last good data during outages, but don't invent an initial state."""
+        return bool(self._data._current)
+
+    @property
     def native_temperature(self):
         """Return the temperature."""
         return self._native_temperature
@@ -486,6 +497,7 @@ class HeFengWeather(WeatherEntity):
     @property
     def state_attributes(self):
         attributes = super().state_attributes
+        attributes["api_errors"] = self._data._retry_state.snapshot()
         if self._condition is not None:
             # 转换数据类实例为字典 实体属性
             daily_forecast = [asdict(item) for item in self._daily_forecast] if self._daily_forecast else []
@@ -691,7 +703,8 @@ class WeatherData(object):
         self._warning_data: list[dict] = []
         self._air_data = []
         self._geo_data = {}
-        self._retry_until = {}
+        self._retry_state = api_errors.RetryState()
+        self._current_updated_this_cycle = False
         self._update_interval_minutes = max(1, update_interval_minutes)
         self._minutely_interval = max(1, int(config.get("minutely_update_interval_minutes", update_interval_minutes)))
         self._update_lock = asyncio.Lock()
@@ -918,6 +931,14 @@ class WeatherData(object):
         else:
             return False
             
+    def _record_api_failure(self, route, failure, now, retry_after=None):
+        record = self._retry_state.fail(route, failure, now, retry_after)
+        if route == "_current":
+            self._responsecode = str(failure.status) if failure.status is not None else failure.category
+        _LOGGER.warning("QWeather API %s: %s (status=%s); retry after %s seconds",
+                        route, failure.category, failure.status,
+                        max(0, record["retry_at"] - now))
+
     async def async_update(self, now, force_update=False):
         """Serialize scheduled and manual updates."""
         async with self._update_lock:
@@ -925,6 +946,7 @@ class WeatherData(object):
 
     async def _async_update_locked(self, now, force_update=False):
         """获取天气数据"""
+        self._current_updated_this_cycle = False
         # 如果是设备模式，每次更新时重新获取设备的经纬度并更新 API URL 
         if self._zone_or_device:
             entity_state = self.hass.states.get(self._zone_or_device)
@@ -947,14 +969,24 @@ class WeatherData(object):
         elif "城市搜索" in self._config and self._config.get("location_mode") == "城市搜索" and self._config.get("城市搜索") != self._city_query:
             city = self._config.get("城市搜索")
             _LOGGER.debug(f"城市搜索模式，当前城市: {city}")
-            if city:
+            if city and self._retry_state.allowed("city_lookup", int(datetime.now().timestamp())):
                 # 调用接口获取经纬度
                 geo_url = f"https://{self._host}/geo/v2/city/lookup?location={city}&lang=zh"
                 try:
                     async with aiohttp.ClientSession() as session:
                         async with session.get(geo_url, headers=self._config["request_auth"].headers(), allow_redirects=False) as response:
-                            if response.status == 200:
+                            try:
                                 data = await response.json()
+                            except (ValueError, aiohttp.ClientError):
+                                data = None
+                            lookup_time = int(datetime.now().timestamp())
+                            failure = api_errors.classify_response(response.status, data)
+                            if failure:
+                                self._record_api_failure("city_lookup", failure, lookup_time, getattr(response, "headers", {}).get("Retry-After"))
+                            elif not isinstance(data, dict) or not data.get("location"):
+                                self._record_api_failure("city_lookup", api_errors.Failure("invalid_location", response.status), lookup_time)
+                            else:
+                                self._retry_state.success("city_lookup", lookup_time)
                                 if "location" in data and len(data["location"]) > 0:
                                     longitude = data["location"][0]["lon"]
                                     latitude = data["location"][0]["lat"]
@@ -975,8 +1007,12 @@ class WeatherData(object):
                                         force_update = True
                                     else:
                                         _LOGGER.debug(f"城市位置未变化: {self._location}")
-                except Exception as e:
-                    _LOGGER.error("City lookup failed: %s", type(e).__name__)
+                except asyncio.TimeoutError:
+                    self._record_api_failure("city_lookup", api_errors.Failure("timeout"), int(datetime.now().timestamp()))
+                except (aiohttp.ClientError, OSError):
+                    self._record_api_failure("city_lookup", api_errors.Failure("communication"), int(datetime.now().timestamp()))
+                except (ValueError, KeyError, TypeError, IndexError):
+                    self._record_api_failure("city_lookup", api_errors.Failure("invalid_response"), int(datetime.now().timestamp()))
         # 设置HTTP连接参数
         timeout = aiohttp.ClientTimeout(total=10)
         connector = aiohttp.TCPConnector(limit=80, force_close=True)
@@ -994,8 +1030,6 @@ class WeatherData(object):
             'minutely': self._minutely_interval * 60,
         }
          
-        if self._responsecode in ('402', '429'):
-            min_intervals = {k: 7200 for k in min_intervals}
         
         # 设置请求头
         self.headers = self._config["request_auth"].headers()
@@ -1005,7 +1039,8 @@ class WeatherData(object):
         current_time = int(datetime.now().timestamp())
         
         async def fetch_data(url, update_attr, data_attr, min_interval, json_key=None, force_update=False):
-            if current_time < self._retry_until.get(data_attr, 0) and not force_update:
+            # A manual refresh bypasses the normal interval, not a server/error backoff.
+            if not self._retry_state.allowed(data_attr, current_time):
                 return False
             last_update = getattr(self, update_attr, 0) or 0
             # 检查是否需要更新，如果是强制更新则跳过时间间隔检查
@@ -1016,20 +1051,24 @@ class WeatherData(object):
             
             try:
                 async with session.get(url, allow_redirects=False) as response:
-                    # 处理空气质量API返回400的情况
-                    if url == self.air_url and response.status == 400:
-                        _LOGGER.debug("空气质量API返回400，说明当前地址不支持空气质量数据，设置为空数据")
-                        setattr(self, data_attr, None)
-                        setattr(self, update_attr, current_time)
-                        return True
-                    
-                    if response.status in (402, 429):
-                        self._retry_until[data_attr] = current_time + 7200
-                        if url == self.now_url:
-                            self._responsecode = str(response.status)
+                    try:
+                        json_data = await response.json()
+                    except (ValueError, aiohttp.ClientError):
+                        json_data = None
+                    failure = api_errors.classify_response(response.status, json_data)
+                    if failure:
+                        # Only explicitly unsupported AQ data is a legitimate empty result.
+                        if url == self.air_url and failure.category == "data_not_available":
+                            setattr(self, data_attr, None)
+                            setattr(self, update_attr, current_time)
+                            self._retry_state.success(data_attr, current_time)
+                            return True
+                        self._record_api_failure(data_attr, failure, current_time,
+                                                 getattr(response, "headers", {}).get("Retry-After"))
                         return False
-                    response.raise_for_status()
-                    json_data = await response.json()
+                    if not api_errors.validate_payload(data_attr, json_data):
+                        self._record_api_failure(data_attr, api_errors.Failure("invalid_response", response.status), current_time)
+                        return False
                     if url == self.now_url:
                         row = weather_v1.current(json_data)
                         self._data_attributions = [value for value in ((json_data.get("metadata") or {}).get("attributions") or []) if isinstance(value, str)]
@@ -1042,13 +1081,11 @@ class WeatherData(object):
                     elif url == self.hourly_url:
                         json_data = {"hourly": weather_v1.hourly(json_data)}
                     
-                    if isinstance(json_data, dict) and "code" in json_data and str(json_data["code"]) != "200":
-                        _LOGGER.warning("Weather API business error: %s", str(json_data["code"])[:12])
-                        return False
                     # 处理预警API的无数据情况
-                    if url == self.warning_url and json_data.get('metadata', {}).get('zeroResult', False):
+                    if url == self.warning_url and isinstance(json_data.get("metadata"), dict) and json_data["metadata"].get("zeroResult") is True:
                         setattr(self, data_attr, None)
                         setattr(self, update_attr, current_time)
+                        self._retry_state.success(data_attr, current_time)
                         _LOGGER.debug("Weather API updated: %s", data_attr)
                         return True
                     
@@ -1067,18 +1104,23 @@ class WeatherData(object):
                     if data is not None:
                         setattr(self, data_attr, data)
                         setattr(self, update_attr, current_time)
+                        self._retry_state.success(data_attr, current_time)
+                        if data_attr == "_current":
+                            self._current_updated_this_cycle = True
                         _LOGGER.debug("Weather API updated: %s", data_attr)
                         return True
-            except asyncio.TimeoutError as e:
-                # 超时时不更新时间戳，允许下次重试
-                _LOGGER.warning("Weather request timed out: %s", data_attr)
+            except asyncio.TimeoutError:
+                self._record_api_failure(data_attr, api_errors.Failure("timeout"), current_time)
                 return False
-            except (aiohttp.ClientError, ValueError) as e:
-                # 其他错误也不更新时间戳，但记录错误
-                _LOGGER.warning("Weather request failed: %s (%s)", data_attr, type(e).__name__)
+            except (aiohttp.ClientError, OSError):
+                self._record_api_failure(data_attr, api_errors.Failure("communication"), current_time)
                 return False
+            except (ValueError, TypeError, KeyError, IndexError):
+                self._record_api_failure(data_attr, api_errors.Failure("invalid_response"), current_time)
+                return False
+            self._record_api_failure(data_attr, api_errors.Failure("invalid_response"), current_time)
             return False
-        
+
         async with aiohttp.ClientSession(
             connector=connector, 
             timeout=timeout, 
@@ -1125,9 +1167,6 @@ class WeatherData(object):
                     api_name = api_names[i] if i < len(api_names) else f"task_{i}"
                     _LOGGER.warning("Weather request failed (%s): %s", api_name, type(result).__name__)
                     
-                    # 如果是超时异常，不更新时间戳以便下次重试
-                    if "TimeoutError" in str(type(result)) or "timeout" in str(result).lower():
-                        _LOGGER.info(f"API ({api_name}) 超时，下次更新时将重试")
             
             # 处理geo数据获取LocationID，然后设置昨日天气URL并调用
             if self._geo_data and isinstance(self._geo_data, dict) and 'location' in self._geo_data and self._geo_data['location']:
@@ -1168,7 +1207,6 @@ class WeatherData(object):
                         else:
                             self._city = f"{country}-{city2}"
                         
-                        _LOGGER.info("[%s]天气所在城市：%s", self._name, self._city)
                     else:
                         self._city = "未知"
                 except (IndexError, KeyError) as e:
@@ -1199,7 +1237,7 @@ class WeatherData(object):
             self._dew = optional_float(self._current.get("dew", 0))
             
         else:
-            _LOGGER.error("实时天气数据格式不正确")
+            _LOGGER.debug("QWeather current weather has no usable data yet")
         
         # 处理更新时间
         if self._update_time:
@@ -1301,7 +1339,7 @@ class WeatherData(object):
                     _LOGGER.info(f"昨日数据已存在于每日预报中，无需插入: {yesterday_date}")
         else:
             if self._enable_yesterday:
-                _LOGGER.debug(f"昨日天气数据不可用或格式错误: 数据类型={type(self._yesterday_data)}, 数据内容={self._yesterday_data}")
+                _LOGGER.debug("Yesterday weather data unavailable or invalid")
             else:
                 _LOGGER.debug("昨日天气功能未启用，跳过处理")
         
@@ -1532,12 +1570,4 @@ class WeatherData(object):
                     severityColor=warningItem.get("severityColor", ""),
                     level=warningItem.get("level", ""),
                     typeName=warningItem.get("typeName", "")
-                )) 
-        
-        # 处理API响应状态
-        if self._responsecode in ('402', '429'):
-            _LOGGER.warning("API请求超过访问次数")
-        elif self._responsecode == '200':
-            _LOGGER.info("")
-        else:
-            _LOGGER.warning("请求API错误，未取得数据，可能是API不支持相关类型，尝试关闭格点天气试试。")
+                ))
