@@ -18,7 +18,6 @@ from .const import (
     CONF_ZONE_OR_DEVICE,
     CONF_STARTTIME,
     CONF_UPDATE_INTERVAL,
-    CONF_MINUTELY_UPDATE_INTERVAL,
     CONF_NO_UPDATE_AT_NIGHT,
     CONF_ENABLE_HOURLY,
     CONF_ENABLE_WARNING,
@@ -30,16 +29,6 @@ from .const import (
 import voluptuous as vol
 
 _LOGGER = logging.getLogger(__name__)
-
-MINUTELY_UPDATE_INTERVAL_OPTIONS = {
-    5: "5分钟",
-    10: "10分钟",
-    15: "15分钟",
-    20: "20分钟",
-    30: "30分钟",
-    45: "45分钟",
-    60: "1小时",
-}
 
 @config_entries.HANDLERS.register(DOMAIN)
 
@@ -245,7 +234,9 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._errors = {}
         
         if user_input is not None:
-            # 保存更新周期设置
+            # 保存更新周期设置，确保转为整数
+            if CONF_UPDATE_INTERVAL in user_input:
+                user_input[CONF_UPDATE_INTERVAL] = int(user_input[CONF_UPDATE_INTERVAL])
             self.user_input.update(user_input)
             
             # 进入第5步：API功能选择
@@ -281,9 +272,14 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is None:
             user_input = {}
 
+        UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
+        # 确保 default 值在允许列表中
+        current_interval = str(user_input.get(CONF_UPDATE_INTERVAL, 60))
+        if current_interval not in UPDATE_INTERVAL_OPTIONS:
+            current_interval = "60"
+
         data_schema = vol.Schema({
-            vol.Required(CONF_UPDATE_INTERVAL, default=user_input.get(CONF_UPDATE_INTERVAL, 60)): vol.In({10: "10分钟", 20: "20分钟", 30: "30分钟", 60: "60分钟", 99999: "99999分钟"}),
-            vol.Required(CONF_MINUTELY_UPDATE_INTERVAL, default=user_input.get(CONF_MINUTELY_UPDATE_INTERVAL, 5)): vol.In(MINUTELY_UPDATE_INTERVAL_OPTIONS),
+            vol.Required(CONF_UPDATE_INTERVAL, default=current_interval): vol.In(UPDATE_INTERVAL_OPTIONS),
             vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool
         })
 
@@ -362,6 +358,12 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
         if entity_list and len(entity_list) > 0:
             default_name = user_input.get(CONF_NAME, entity_list[0].split("(")[0].strip())
         
+        UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
+        # 确保 default 值在允许列表中
+        saved_interval = str(user_input.get(CONF_UPDATE_INTERVAL, 60))
+        if saved_interval not in UPDATE_INTERVAL_OPTIONS:
+            saved_interval = "60"
+
         data_schema = vol.Schema({
             vol.Required(CONF_NAME, default=default_name): str,
             vol.Required(CONF_API_KEY, default=user_input.get(CONF_API_KEY, "")): str,
@@ -371,8 +373,7 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_ZONE_OR_DEVICE, default=user_input.get(CONF_ZONE_OR_DEVICE, "")): vol.In(entity_list),
             vol.Optional("城市搜索", default=user_input.get("城市搜索", "")): str,
         }).extend({
-            vol.Optional(CONF_UPDATE_INTERVAL, default=user_input.get(CONF_UPDATE_INTERVAL, 60)): vol.In({10: "10分钟", 20: "20分钟", 30: "30分钟", 60: "60分钟"}),
-            vol.Optional(CONF_MINUTELY_UPDATE_INTERVAL, default=user_input.get(CONF_MINUTELY_UPDATE_INTERVAL, 5)): vol.In(MINUTELY_UPDATE_INTERVAL_OPTIONS),
+            vol.Optional(CONF_UPDATE_INTERVAL, default=saved_interval): vol.In(UPDATE_INTERVAL_OPTIONS),
             vol.Optional(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
             vol.Optional(CONF_ENABLE_HOURLY, default=user_input.get(CONF_ENABLE_HOURLY, False)): bool,
             vol.Optional(CONF_ENABLE_MINUTELY, default=user_input.get(CONF_ENABLE_MINUTELY, False)): bool,
@@ -396,6 +397,10 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                 self._errors["base"] = "启用分钟预警必须先启用小时预警"
                 config_data = {**self._config}
                 config_data.update(self._config_entry.options)
+                UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
+                saved_interval = str(config_data.get(CONF_UPDATE_INTERVAL, 60))
+                if saved_interval not in UPDATE_INTERVAL_OPTIONS:
+                    saved_interval = "60"
                 return self.async_show_form(
                     step_id="user",
                     data_schema=vol.Schema(
@@ -410,12 +415,8 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                             ): str,
                         vol.Required(
                             CONF_UPDATE_INTERVAL,
-                            default=config_data.get(CONF_UPDATE_INTERVAL, 60)
-                        ): vol.In({10: "10分钟", 20: "20分钟", 30: "30分钟", 60: "60分钟", 99999: "99999分钟"}),
-                        vol.Required(
-                            CONF_MINUTELY_UPDATE_INTERVAL,
-                            default=config_data.get(CONF_MINUTELY_UPDATE_INTERVAL, 5)
-                        ): vol.In(MINUTELY_UPDATE_INTERVAL_OPTIONS),
+                            default=saved_interval
+                        ): vol.In(UPDATE_INTERVAL_OPTIONS),
                             vol.Required(
                                 CONF_NO_UPDATE_AT_NIGHT,
                                 default=config_data.get(CONF_NO_UPDATE_AT_NIGHT, False)
@@ -456,10 +457,6 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                 # 确保是整数
                 user_input[CONF_UPDATE_INTERVAL] = int(user_input[CONF_UPDATE_INTERVAL])
                 _LOGGER.debug(f"保存后的更新间隔值: {user_input[CONF_UPDATE_INTERVAL]}, 类型: {type(user_input[CONF_UPDATE_INTERVAL])}")
-            if CONF_MINUTELY_UPDATE_INTERVAL in user_input:
-                _LOGGER.debug(f"保存前的分钟天气更新间隔值: {user_input[CONF_MINUTELY_UPDATE_INTERVAL]}, 类型: {type(user_input[CONF_MINUTELY_UPDATE_INTERVAL])}")
-                user_input[CONF_MINUTELY_UPDATE_INTERVAL] = int(user_input[CONF_MINUTELY_UPDATE_INTERVAL])
-                _LOGGER.debug(f"保存后的分钟天气更新间隔值: {user_input[CONF_MINUTELY_UPDATE_INTERVAL]}, 类型: {type(user_input[CONF_MINUTELY_UPDATE_INTERVAL])}")
 
             # 保留原始配置中的其他参数
             updated_data = {**self._config}
@@ -482,6 +479,12 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
         config_data = {**self._config}
         config_data.update(self._config_entry.options)
         
+        # 确保更新周期能正确回显
+        UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
+        saved_interval = str(config_data.get(CONF_UPDATE_INTERVAL, 60))
+        if saved_interval not in UPDATE_INTERVAL_OPTIONS:
+            saved_interval = "60"
+        
         # 记录当前配置状态，用于调试
         _LOGGER.debug(f"Options Flow 当前配置: {config_data}")
         _LOGGER.debug(f"原始data: {self._config}")
@@ -502,12 +505,8 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                     ): str,
                     vol.Required(
                         CONF_UPDATE_INTERVAL,
-                        default=config_data.get(CONF_UPDATE_INTERVAL, 60)
-                    ): vol.In({10: "10分钟", 20: "20分钟", 30: "30分钟", 60: "60分钟", 99999: "99999分钟"}),
-                    vol.Required(
-                        CONF_MINUTELY_UPDATE_INTERVAL,
-                        default=config_data.get(CONF_MINUTELY_UPDATE_INTERVAL, 5)
-                    ): vol.In(MINUTELY_UPDATE_INTERVAL_OPTIONS),
+                        default=saved_interval
+                    ): vol.In(UPDATE_INTERVAL_OPTIONS),
                     vol.Required(
                         CONF_NO_UPDATE_AT_NIGHT,
                         default=config_data.get(CONF_NO_UPDATE_AT_NIGHT, False)

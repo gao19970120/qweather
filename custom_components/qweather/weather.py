@@ -73,7 +73,6 @@ from .const import (
     DOMAIN,
     CONF_STARTTIME,
     CONF_UPDATE_INTERVAL,
-    CONF_MINUTELY_UPDATE_INTERVAL,
     CONF_ZONE_OR_DEVICE,
     CONF_NO_UPDATE_AT_NIGHT,
     CONF_ENABLE_HOURLY,
@@ -93,7 +92,7 @@ from .const import (
     CONDITION_CLASSES,
 )
     
-from .condition import CONDITION_MAP, EXCEPTIONAL
+from .condition import CONDITION_MAP, CONDITION_CN_MAP, EXCEPTIONAL
 _LOGGER = logging.getLogger(__name__)
 # 设置日志级别为DEBUG，确保所有调试日志都能显示
 _LOGGER.setLevel(logging.DEBUG)
@@ -178,13 +177,9 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         _LOGGER.debug(f"配置中的更新间隔原始值: {update_interval_minutes}, 类型: {type(update_interval_minutes)}")
         # 确保是整数
         update_interval_minutes = int(update_interval_minutes)
-    if CONF_MINUTELY_UPDATE_INTERVAL in config_entry.data:
-        minutely_update_interval_minutes = int(config_entry.data.get(CONF_MINUTELY_UPDATE_INTERVAL, 5))
-    else:
-        minutely_update_interval_minutes = int(config_entry.options.get(CONF_MINUTELY_UPDATE_INTERVAL, 5))
     starttime = config_entry.options.get(CONF_STARTTIME, 0)
     no_update_at_night = config_entry.options.get(CONF_NO_UPDATE_AT_NIGHT, False)
-    _LOGGER.debug(f"从配置中读取的更新间隔时间: {update_interval_minutes} 分钟，分钟天气更新间隔: {minutely_update_interval_minutes} 分钟")
+    _LOGGER.debug(f"从配置中读取的更新间隔时间: {update_interval_minutes} 分钟")
     config = {}
     config[CONF_API_KEY] = api_key
     
@@ -207,21 +202,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     if unique_id not in hass.data[DOMAIN]:
         hass.data[DOMAIN][unique_id] = {}
     hass.data[DOMAIN][unique_id]['update_interval'] = update_interval_minutes
-    hass.data[DOMAIN][unique_id]['minutely_update_interval'] = minutely_update_interval_minutes
 
-    data = WeatherData(
-        hass,
-        name,
-        unique_id,
-        host,
-        config,
-        api_key,
-        location,
-        starttime,
-        zone_or_device if location_mode == "选择设备" else None,
-        update_interval_minutes,
-        minutely_update_interval_minutes,
-    )
+    data = WeatherData(hass, name, unique_id, host, config, api_key, location, starttime, zone_or_device if location_mode == "选择设备" else None, update_interval_minutes)
     await data.async_update(dt_util.now())
     
     # 创建自定义更新函数，处理夜间不更新的逻辑
@@ -233,33 +215,15 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
                 _LOGGER.debug('[%s]夜间时段（22:00-04:00）不更新数据', name)
                 return
         
-        # 普通天气刷新不处理分钟天气，分钟天气由独立周期刷新。
-        await data.async_update(now, skip_minutely=True)
-
-    async def custom_minutely_update(now):
-        if not config.get(CONF_ENABLE_MINUTELY, False):
-            return
-        if no_update_at_night:
-            current_hour = now.hour
-            if 22 <= current_hour or current_hour < 4:
-                _LOGGER.debug('[%s]夜间时段（22:00-04:00）不更新分钟天气数据', name)
-                return
-        await data.async_update(now, minutely_only=True)
+        # 正常更新数据
+        await data.async_update(now)
     
     # 注册定时更新并保存回调对象，以便卸载时取消
     update_listener = async_track_time_interval(hass, custom_update, timedelta(minutes=update_interval_minutes))
-    minutely_update_listener = None
-    if config.get(CONF_ENABLE_MINUTELY, False):
-        minutely_update_listener = async_track_time_interval(
-            hass,
-            custom_minutely_update,
-            timedelta(minutes=minutely_update_interval_minutes),
-        )
-    _LOGGER.info('[%s]刷新间隔时间: %s 分钟，分钟天气刷新间隔: %s 分钟，夜间不更新: %s', name, update_interval_minutes, minutely_update_interval_minutes, no_update_at_night)
+    _LOGGER.info('[%s]刷新间隔时间: %s 分钟，夜间不更新: %s', name, update_interval_minutes, no_update_at_night)
     
     # 保存定时任务回调到hass.data，供卸载时使用
     hass.data[DOMAIN][unique_id]['update_listener'] = update_listener
-    hass.data[DOMAIN][unique_id]['minutely_update_listener'] = minutely_update_listener
     
     if data._current:  # 检查是否有有效数据
         async_add_entities([HeFengWeather(data, unique_id, name)], True)
@@ -649,7 +613,7 @@ class MinutelyForecast:
 
 class WeatherData(object):
     """天气相关的数据，存储在这个类中."""
-    def __init__(self, hass, name, unique_id, host, config, usetoken, location , starttime, zone_or_device=None, update_interval_minutes=60, minutely_update_interval_minutes=None):
+    def __init__(self, hass, name, unique_id, host, config, usetoken, location , starttime, zone_or_device=None, update_interval_minutes=60):
         super().__init__()
         """初始化函数."""
         self.hass = hass
@@ -690,7 +654,6 @@ class WeatherData(object):
         self._warning_data: list[dict] = []
         self._air_data = []
         self._update_interval_minutes = update_interval_minutes
-        self._minutely_update_interval_minutes = minutely_update_interval_minutes or update_interval_minutes
         self._sun_data = {} 
         self._air_indices = {}
         self._yesterday_data = {}
@@ -911,7 +874,7 @@ class WeatherData(object):
         else:
             return False
             
-    async def async_update(self, now, force_update=False, skip_minutely=False, minutely_only=False):
+    async def async_update(self, now, force_update=False):
         """获取天气数据"""
         # 如果是设备模式，每次更新时重新获取设备的经纬度并更新 API URL 
         if self._zone_or_device:
@@ -979,7 +942,7 @@ class WeatherData(object):
             'geo': self._update_interval_minutes * 60,
             'indices': self._update_interval_minutes * 60,
             'yesterday': self._update_interval_minutes * 60,
-            'minutely': self._minutely_update_interval_minutes * 60,
+            'minutely': self._update_interval_minutes * 60,
         }
          
         if self._responsecode == '402':
@@ -1055,23 +1018,22 @@ class WeatherData(object):
             headers=self.headers
         ) as session:
             tasks = []
-            if not minutely_only:
-                tasks.append(fetch_data(self.now_url, '_updatetime_now', '_current', min_intervals['now'], 'now', force_update))
-                tasks.append(fetch_data(self.daily_url, '_updatetime_daily', '_daily_data', min_intervals['daily'], 'daily', force_update))
-                tasks.append(fetch_data(self.geo_url, '_updatetime_geo', '_geo_data', min_intervals['geo'], 'geo', force_update))
+            tasks.append(fetch_data(self.now_url, '_updatetime_now', '_current', min_intervals['now'], 'now', force_update))
+            tasks.append(fetch_data(self.daily_url, '_updatetime_daily', '_daily_data', min_intervals['daily'], 'daily', force_update))
+            tasks.append(fetch_data(self.geo_url, '_updatetime_geo', '_geo_data', min_intervals['geo'], 'geo', force_update))
             
             # 根据配置决定是否调用各个API
             _LOGGER.debug(f"API功能启用状态: 小时天气={self._enable_hourly}, 预警={self._enable_warning}, 空气质量={self._enable_air}, 昨日天气={self._enable_yesterday}, 天气指数={self._enable_indices}, 分钟预警={self._enable_minutely}")
 
-            if not minutely_only and self._enable_air:
+            if self._enable_air:
                 tasks.append(fetch_data(self.air_url, '_updatetime_air', '_air_data', min_intervals['air'], None, force_update))
-            if not minutely_only and self._enable_hourly:
+            if self._enable_hourly:
                 tasks.append(fetch_data(self.hourly_url, '_updatetime_hourly', '_hourly_data', min_intervals['hourly'], 'hourly', force_update))
-            if self._enable_minutely and not skip_minutely:
+            if self._enable_minutely:
                 tasks.append(fetch_data(self.minutely_url, '_updatetime_minutely', '_minutely_data', min_intervals['minutely'], None, force_update))
-            if not minutely_only and self._enable_warning:
+            if self._enable_warning:
                 tasks.append(fetch_data(self.warning_url, '_updatetime_warning', '_warning_data', min_intervals['warning'], None, force_update))
-            if not minutely_only and self._enable_indices:
+            if self._enable_indices:
                 tasks.append(fetch_data(self.indices_url, '_updatetime_indices', '_air_indices', min_intervals['indices'], 'daily', force_update))
           
             
@@ -1082,18 +1044,16 @@ class WeatherData(object):
             for i, result in enumerate(results):
                 if isinstance(result, Exception):
                     # 根据任务索引确定是哪个API失败了
-                    api_names = []
-                    if not minutely_only:
-                        api_names.extend(["now", "daily", "geo"])
-                    if not minutely_only and self._enable_air:
+                    api_names = ["now", "daily", "geo"]
+                    if self._enable_air:
                         api_names.append("air")
-                    if not minutely_only and self._enable_hourly:
+                    if self._enable_hourly:
                         api_names.append("hourly")
-                    if self._enable_minutely and not skip_minutely:
+                    if self._enable_minutely:
                         api_names.append("minutely")
-                    if not minutely_only and self._enable_warning:
+                    if self._enable_warning:
                         api_names.append("warning")
-                    if not minutely_only and self._enable_indices:
+                    if self._enable_indices:
                         api_names.append("indices")
                     api_name = api_names[i] if i < len(api_names) else f"task_{i}"
                     _LOGGER.warning(f"API请求失败 ({api_name}): {str(result)}")
@@ -1103,7 +1063,7 @@ class WeatherData(object):
                         _LOGGER.info(f"API ({api_name}) 超时，下次更新时将重试")
             
             # 处理geo数据获取LocationID，然后设置昨日天气URL并调用
-            if not minutely_only and self._geo_data and isinstance(self._geo_data, dict) and 'location' in self._geo_data and self._geo_data['location']:
+            if self._geo_data and isinstance(self._geo_data, dict) and 'location' in self._geo_data and self._geo_data['location']:
                 # 提取LocationID用于昨日天气API
                 self._location_id = self._geo_data['location'][0].get("id")
                 if self._location_id and self._enable_yesterday:
@@ -1118,8 +1078,8 @@ class WeatherData(object):
                     # 昨日天气API总是强制更新，因为日期每天都在变化
                     await fetch_data(self.yesterday_url, '_updatetime_yesterday', '_yesterday_data', min_intervals['yesterday'], None, force_update=True) 
             
-            # 单独处理城市信息，分钟独立刷新时沿用已有城市信息。
-            if not minutely_only:
+            # 单独处理城市信息 - 任何情况都更新
+            if True:  # 原条件: if not self._city:
                 try:
                     geo_data = self._geo_data  # 使用已经获取的geo数据
                     if geo_data and 'location' in geo_data and geo_data['location']:
@@ -1130,7 +1090,7 @@ class WeatherData(object):
                             self._city = f"{city1}-{city2}"
                         else:
                             self._city = f"{country}-{city2}"
-
+                        
                         _LOGGER.info("[%s]天气所在城市：%s", self._name, self._city)
                     else:
                         self._city = "未知"
@@ -1144,7 +1104,7 @@ class WeatherData(object):
             self._native_temperature = float(self._current.get("temp", 0))
             self._humidity = int(self._current.get("humidity", 0))
             self._condition = CONDITION_MAP.get(self._current.get("icon", ""), EXCEPTIONAL)
-            self._condition_cn = self._current.get("text", "")
+            self._condition_cn = CONDITION_CN_MAP.get(self._current.get("icon", ""), self._current.get("text", ""))
             self._native_pressure = int(self._current.get("pressure", 0))
             self._native_wind_speed = float(self._current.get("windSpeed", 0))
             self._wind_bearing = float(self._current.get("wind360", 0))

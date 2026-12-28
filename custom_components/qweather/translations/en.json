@@ -42,7 +42,6 @@
             "user":{
                 "data": {
                     "update_interval_minutes": "update interval minutes(5-1440 minutes),default 10 minutes",
-                    "minutely_update_interval_minutes": "Minutely weather update interval",
                     "grid_weather": "Use Grid weather",
                     "enable_hourly": "Enable Hourly Weather",
                     "enable_warning": "Enable Weather Warning",

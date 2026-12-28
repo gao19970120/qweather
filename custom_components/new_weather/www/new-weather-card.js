@@ -9430,7 +9430,7 @@ class QWeatherGlanceCard extends LitElement {
       .warning-line {
         position: absolute;
         left: var(--warning-center-x, 75%);
-        bottom: 16px;
+        bottom: 2px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -9496,8 +9496,20 @@ class QWeatherGlanceCard extends LitElement {
       sun_entity: this.config.sun_entity || 'sun.sun',
       weather_icon_type: this.config.weather_icon_type || 'line',
       animated_icon: this.config.animated_icon !== false,
-      locale: this.config.locale || 'zh-CN',
-      date_pattern: this.config.date_pattern || 'DDDD'
+      locale: /^(zh-cn|zh-CN)$/.test(this.config.locale || '') ? 'zh-hans' : (this.config.locale || 'zh-hans'),
+      date_pattern: this.config.date_pattern || 'DDDD',
+      // Clock Weather Card v3 uses sections instead of hide_clock/hide_date.
+      sections: {
+        header: {
+          animated_icons: this.config.animated_icon !== false,
+          rows: [
+            { alignment: 'center', font_size: '1.2rem', segments: [{ type: 'text', text: this._getDisplayCondition() }] },
+            { alignment: 'center', font_size: '2rem', segments: [{ type: 'weather', attribute: 'temperature' }] }
+          ]
+        },
+        forecast_strip: { hide: true },
+        forecast_list: { hide: true }
+      }
     };
 
     if (!clockCard._qweatherConfigApplied || JSON.stringify(clockCard._qweatherConfigApplied) !== JSON.stringify(childConfig)) {
@@ -9511,6 +9523,7 @@ class QWeatherGlanceCard extends LitElement {
 
     clockCard.hass = this.hass;
     this._injectClockWeatherStyle(clockCard);
+    this._overrideWeatherIcon(clockCard);
     this._overrideConditionText(clockCard);
     this._positionWarningLine(clockCard);
   }
@@ -9541,6 +9554,51 @@ class QWeatherGlanceCard extends LitElement {
     return fallback[state] || state || '未知';
   }
 
+  _getClockLineIconPath() {
+    const entity = this.hass?.states?.[this.config?.entity];
+    const rawState = entity?.state || 'cloudy';
+    const aliases = {
+      'windy-variant': 'windy'
+    };
+    const supportedStates = new Set([
+      'clear-night',
+      'cloudy',
+      'exceptional',
+      'fog',
+      'hail',
+      'lightning',
+      'lightning-rainy',
+      'partlycloudy',
+      'pouring',
+      'rainy',
+      'snowy',
+      'snowy-rainy',
+      'sunny',
+      'windy'
+    ]);
+    const normalizedState = aliases[rawState] || rawState;
+    const state = supportedStates.has(normalizedState) ? normalizedState : 'cloudy';
+    return `/new_weather/icon/clock-line/${encodeURIComponent(state)}.svg?v=20260608-local-line`;
+  }
+
+  _overrideWeatherIcon(clockCard) {
+    const apply = () => {
+      const icon = clockCard?.shadowRoot?.querySelector('clock-weather-card-today-left img.grow-img, clock-weather-card-today-left img, img.grow-img, clock-weather-card-header > clock-weather-card-icon img');
+      if (!icon) return;
+
+      const iconPath = this._getClockLineIconPath();
+      if (icon.getAttribute('src') !== iconPath) {
+        icon.setAttribute('src', iconPath);
+      }
+      icon.setAttribute('loading', 'eager');
+      icon.setAttribute('decoding', 'async');
+      icon.dataset.qweatherLocalLineIcon = 'true';
+    };
+
+    requestAnimationFrame(apply);
+    window.setTimeout(apply, 120);
+  }
+
   _overrideConditionText(clockCard) {
     requestAnimationFrame(() => {
       const conditionLine = clockCard?.shadowRoot?.querySelector('clock-weather-card-today-right-wrap-top, .clock-weather-card-today-right-wrap-top');
@@ -9554,7 +9612,7 @@ class QWeatherGlanceCard extends LitElement {
 
   _positionWarningLine(clockCard) {
     requestAnimationFrame(() => {
-      const centerLine = clockCard?.shadowRoot?.querySelector('clock-weather-card-today-right-wrap-center, .clock-weather-card-today-right-wrap-center');
+      const centerLine = clockCard?.shadowRoot?.querySelector('clock-weather-card-today-right-wrap-center, .clock-weather-card-today-right-wrap-center, clock-weather-card-header-details-row:last-child');
       const warningLine = this.shadowRoot?.querySelector('.warning-line');
       if (!centerLine || !warningLine) return;
 
@@ -9579,6 +9637,24 @@ class QWeatherGlanceCard extends LitElement {
         background: transparent !important;
         border: 0 !important;
         box-shadow: none !important;
+      }
+
+      /* v3 header: retain the pre-update compact icon / condition / temperature. */
+      ha-card { height: 100% !important; }
+      .card-content { padding: 16px !important; height: 100% !important; box-sizing: border-box !important; }
+      clock-weather-card-header {
+        height: 100% !important; grid-template-columns: 1fr 1fr !important;
+        justify-content: stretch !important; column-gap: 0 !important;
+      }
+      clock-weather-card-header > clock-weather-card-icon { width: 100% !important; }
+      clock-weather-card-header > clock-weather-card-icon img {
+        width: 100% !important; margin: 0 !important; max-height: 100% !important; object-fit: contain !important;
+      }
+      clock-weather-card-header-details { width: 100% !important; row-gap: 0 !important; transform: translateY(-8px) !important; }
+      clock-weather-card-header-details-row:first-child { line-height: 1.05 !important; text-align: center !important; }
+      clock-weather-card-header-details-row:last-child {
+        margin-top: 0.18rem !important; font-weight: 380 !important;
+        font-variant-numeric: tabular-nums !important; letter-spacing: 0 !important;
       }
 
       clock-weather-card-today-right-wrap-top,

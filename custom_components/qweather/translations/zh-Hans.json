@@ -47,7 +47,6 @@
                   "description": "数据更新周期",
                   "data": {
                   "update_interval_minutes": " ",
-                  "minutely_update_interval_minutes": "分钟天气更新周期",
                   "no_update_at_night": "数据夜间不更新"
                   } 
               },
@@ -87,7 +86,6 @@
               "name" : "名称（不可重复）",
               "zone_or_device": "选择获取定位设备",
               "update_interval_minutes": "数据更新周期",
-              "minutely_update_interval_minutes": "分钟天气更新周期",
               "no_update_at_night": "数据夜间不更新",
               "enable_hourly": "启用小时天气",
               "enable_warning": "启用天气预警",
