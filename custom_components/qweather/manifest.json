@@ -2,12 +2,19 @@
   "domain": "qweather",
   "name": "和风天气",
   "codeowners": [],
-  "config_flow": true,		
-  "documentation": "https://github.com/xiaoshi930/qweather",	
-  "dependencies": [],	
+  "config_flow": true,
+  "documentation": "https://github.com/gao19970120/qweather/tree/independent-v1",
+  "dependencies": [],
   "iot_class": "cloud_polling",
-  "requirements": ["requests", "beautifulsoup4"],
-  "version": "6.9",
-  "after_dependencies": ["mobile_app"], 
-  "startup_after": ["mobile_app"] 
+  "requirements": [
+    "requests",
+    "beautifulsoup4"
+  ],
+  "version": "7.0.0-beta.1",
+  "after_dependencies": [
+    "mobile_app"
+  ],
+  "startup_after": [
+    "mobile_app"
+  ]
 }

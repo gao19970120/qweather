@@ -27,8 +27,46 @@ from .const import (
     CONF_ENABLE_MINUTELY,
     )
 import voluptuous as vol
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from .auth import AUTH_TYPE, JWT, API_KEY, JWT_FIELDS, AuthProvider, merge_auth, normalize_host
 
 _LOGGER = logging.getLogger(__name__)
+
+def _auth_schema(config, *, new=False):
+    return {
+        vol.Required(AUTH_TYPE, default=config.get(AUTH_TYPE, JWT if new else API_KEY)): vol.In({JWT: "JWT (Ed25519)", API_KEY: "API Key"}),
+        vol.Optional(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+        vol.Optional("jwt_developer_id", default=config.get("jwt_developer_id", "")): str,
+        vol.Optional("jwt_project_id", default=config.get("jwt_project_id", "")): str,
+        vol.Optional("jwt_key_id", default=config.get("jwt_key_id", "")): str,
+        vol.Optional("jwt_private_key"): TextSelector(TextSelectorConfig(multiline=True)),
+    }
+
+
+def _validate_credentials(config):
+    """Return a safe validation category, never a response body or credential."""
+    try:
+        headers = AuthProvider(config).headers()
+        host = normalize_host(config.get(CONF_HOST))
+        response = requests.get(
+            f"https://{host}/weather/v1/current/39.92/116.41",
+            headers=headers, timeout=10, allow_redirects=False,
+        )
+        if response.status_code in (401, 403):
+            return "invalid_auth"
+        if response.status_code in (402, 429):
+            return "quota"
+        if response.status_code != 200:
+            return "communication"
+        result = response.json()
+        if not isinstance(result, dict) or "validTime" not in result or "temperature" not in result:
+            return "communication"
+    except requests.exceptions.RequestException:
+        return "communication"
+    except ValueError:
+        return "invalid_auth"
+    return None
+
 
 @config_entries.HANDLERS.register(DOMAIN)
 
@@ -45,39 +83,24 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._errors = {}
         self.user_input = {}
     
-    def get_data(self, url, config):
-        headers = {"X-QW-Api-Key": config[CONF_API_KEY]}
-        try:
-            response = requests.get(url, headers=headers, timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            _LOGGER.error("请求失败: %s", e)
-            return None
-
     async def async_step_user(self, user_input=None):
         """第1步：输入基本信息（名称、API密钥、API主机）"""
         self._errors = {}
         
         if user_input is not None:
-            # 验证 API 密钥
-            url = f"https://{user_input[CONF_HOST]}/v7/weather/now?location=116.41,39.92&lang=zh&unit=m"
-            redata = await self.hass.async_add_executor_job(
-                self.get_data, url, user_input
-            )
-            
-            if not redata or redata.get('code') != "200":
-                self._errors["base"] = "communication"
-                _LOGGER.debug("API响应: %s", redata)
+            try:
+                config = merge_auth({}, user_input)
+            except ValueError:
+                self._errors["base"] = "invalid_auth"
                 return await self._show_user_form(user_input)
-            else:
-                # 保存用户输入到实例变量，以便在后续步骤中使用
-                self.user_input = user_input
-                # 进入第2步：选择模式
-                return await self.async_step_mode()
-        
+            error = await self.hass.async_add_executor_job(_validate_credentials, config)
+            if error:
+                self._errors["base"] = error
+                return await self._show_user_form(user_input)
+            self.user_input = config
+            return await self.async_step_mode()
         return await self._show_user_form(user_input)
-    
+
     async def _show_user_form(self, user_input=None):
         """显示第1步表单：基本信息"""
         if user_input is None:
@@ -85,8 +108,8 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         
         data_schema = vol.Schema({
             vol.Required(CONF_NAME, default=user_input.get(CONF_NAME, "我的家")): str,
-            vol.Required(CONF_API_KEY, default=user_input.get(CONF_API_KEY, "")): str,
-            vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "api.qweather.com")): str,
+            vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "")): str,
+            **_auth_schema(user_input, new=True),
         })
         
         return self.async_show_form(
@@ -280,7 +303,8 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data_schema = vol.Schema({
             vol.Required(CONF_UPDATE_INTERVAL, default=current_interval): vol.In(UPDATE_INTERVAL_OPTIONS),
-            vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool
+            vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
+            vol.Optional("minutely_update_interval_minutes", default=int(user_input.get("minutely_update_interval_minutes", 15))): vol.All(vol.Coerce(int), vol.Range(min=5, max=60)),
         })
 
         return self.async_show_form(
@@ -325,216 +349,45 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return True
 
 class QweatherOptionsFlow(config_entries.OptionsFlow):
-    # 初始化选项流
     def __init__(self, config_entry):
-        # 不再直接设置 self.config_entry
-        self._config_entry = config_entry  # 使用下划线前缀表示私有变量
-        self._config = dict(config_entry.data)
+        self._config_entry = config_entry
         self._errors = {}
 
     async def async_step_init(self, user_input=None):
-        return await self.async_step_user()
+        return await self.async_step_user(user_input)
 
-    async def _show_config_form(self, user_input=None):
-        # 获取配置
-        if user_input is None:
-            user_input = {}
-             
-        # 获取所有 zone 和 device_tracker 实体
-        zone_entities = [
-            f"{state.attributes.get('friendly_name', state.entity_id)} ({state.entity_id})" for state in self.hass.states.async_all()
-            if state.domain == "zone"
-        ]
-        device_tracker_entities = [
-            f"{state.attributes.get('friendly_name', state.entity_id)} ({state.entity_id})" for state in self.hass.states.async_all()
-            if state.domain == "device_tracker"
-        ]
-        
-        # 合并实体列表
-        entity_list =  zone_entities + device_tracker_entities
-        
-        # 设置默认名称，如果实体列表为空则使用默认名称
-        default_name = user_input.get(CONF_NAME, "和风天气")
-        if entity_list and len(entity_list) > 0:
-            default_name = user_input.get(CONF_NAME, entity_list[0].split("(")[0].strip())
-        
-        UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
-        # 确保 default 值在允许列表中
-        saved_interval = str(user_input.get(CONF_UPDATE_INTERVAL, 60))
-        if saved_interval not in UPDATE_INTERVAL_OPTIONS:
-            saved_interval = "60"
-
-        data_schema = vol.Schema({
-            vol.Required(CONF_NAME, default=default_name): str,
-            vol.Required(CONF_API_KEY, default=user_input.get(CONF_API_KEY, "")): str,
-            vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "api.qweather.com")): str,
-            vol.Required("location_mode", default="device"): vol.In(["选择设备", "城市搜索"]),
-            vol.Optional("城市搜索", default=user_input.get("城市搜索", "")): str,
-            vol.Optional(CONF_ZONE_OR_DEVICE, default=user_input.get(CONF_ZONE_OR_DEVICE, "")): vol.In(entity_list),
-            vol.Optional("城市搜索", default=user_input.get("城市搜索", "")): str,
-        }).extend({
-            vol.Optional(CONF_UPDATE_INTERVAL, default=saved_interval): vol.In(UPDATE_INTERVAL_OPTIONS),
-            vol.Optional(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
-            vol.Optional(CONF_ENABLE_HOURLY, default=user_input.get(CONF_ENABLE_HOURLY, False)): bool,
-            vol.Optional(CONF_ENABLE_MINUTELY, default=user_input.get(CONF_ENABLE_MINUTELY, False)): bool,
-            vol.Optional(CONF_ENABLE_WARNING, default=user_input.get(CONF_ENABLE_WARNING, False)): bool,
-            vol.Optional(CONF_ENABLE_AIR, default=user_input.get(CONF_ENABLE_AIR, False)): bool,
-            vol.Optional(CONF_ENABLE_YESTERDAY, default=user_input.get(CONF_ENABLE_YESTERDAY, False)): bool,
-            vol.Optional(CONF_ENABLE_INDICES, default=user_input.get(CONF_ENABLE_INDICES, False)): bool
-        })
-        # 每次显示表单时不带出之前的参数
-        return self.async_show_form(
-            step_id="user",
-            data_schema=data_schema,
-            errors=self._errors,
-        )
-    
     async def async_step_user(self, user_input=None):
-        # 修改集成的配置选项
+        config = {**self._config_entry.options, **self._config_entry.data}
+        self._errors = {}
         if user_input is not None:
-            # 验证：启用分钟预警必须启用小时预警
             if user_input.get(CONF_ENABLE_MINUTELY) and not user_input.get(CONF_ENABLE_HOURLY):
-                self._errors["base"] = "启用分钟预警必须先启用小时预警"
-                config_data = {**self._config}
-                config_data.update(self._config_entry.options)
-                UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
-                saved_interval = str(config_data.get(CONF_UPDATE_INTERVAL, 60))
-                if saved_interval not in UPDATE_INTERVAL_OPTIONS:
-                    saved_interval = "60"
-                return self.async_show_form(
-                    step_id="user",
-                    data_schema=vol.Schema(
-                        {
-                            vol.Required(
-                                CONF_API_KEY,
-                                default=config_data.get(CONF_API_KEY, "")
-                            ): str,
-                            vol.Required(
-                                CONF_HOST,
-                                default=config_data.get(CONF_HOST, "api.qweather.com")
-                            ): str,
-                        vol.Required(
-                            CONF_UPDATE_INTERVAL,
-                            default=saved_interval
-                        ): vol.In(UPDATE_INTERVAL_OPTIONS),
-                            vol.Required(
-                                CONF_NO_UPDATE_AT_NIGHT,
-                                default=config_data.get(CONF_NO_UPDATE_AT_NIGHT, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_HOURLY,
-                                default=config_data.get(CONF_ENABLE_HOURLY, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_MINUTELY,
-                                default=config_data.get(CONF_ENABLE_MINUTELY, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_WARNING,
-                                default=config_data.get(CONF_ENABLE_WARNING, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_AIR,
-                                default=config_data.get(CONF_ENABLE_AIR, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_YESTERDAY,
-                                default=config_data.get(CONF_ENABLE_YESTERDAY, False)
-                            ): bool,
-                            vol.Required(
-                                CONF_ENABLE_INDICES,
-                                default=config_data.get(CONF_ENABLE_INDICES, False)
-                            ): bool,
-                        }
-                    ),
-                    errors=self._errors,
-                )
-
-            # 确保更新间隔时间正确保存为整数值
-            if CONF_UPDATE_INTERVAL in user_input:
-                # 记录原始值和类型
-                _LOGGER.debug(f"保存前的更新间隔值: {user_input[CONF_UPDATE_INTERVAL]}, 类型: {type(user_input[CONF_UPDATE_INTERVAL])}")
-                # 确保是整数
-                user_input[CONF_UPDATE_INTERVAL] = int(user_input[CONF_UPDATE_INTERVAL])
-                _LOGGER.debug(f"保存后的更新间隔值: {user_input[CONF_UPDATE_INTERVAL]}, 类型: {type(user_input[CONF_UPDATE_INTERVAL])}")
-
-            # 保留原始配置中的其他参数
-            updated_data = {**self._config}
-            # 更新用户修改的参数
-            updated_data.update(user_input)
-            # 记录日志
-            _LOGGER.debug(f"更新后的配置: {updated_data}")
-
-            # 更新配置条目的data
-            self.hass.config_entries.async_update_entry(
-                self._config_entry,
-                data=updated_data
-            )
-            _LOGGER.info(f"已更新配置条目的data: {updated_data}")
-
-            # 返回更新后的配置
-            return self.async_create_entry(title="", data=updated_data)
-
-        # 获取之前的配置值，优先使用data，然后使用options
-        config_data = {**self._config}
-        config_data.update(self._config_entry.options)
-        
-        # 确保更新周期能正确回显
-        UPDATE_INTERVAL_OPTIONS = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
-        saved_interval = str(config_data.get(CONF_UPDATE_INTERVAL, 60))
-        if saved_interval not in UPDATE_INTERVAL_OPTIONS:
-            saved_interval = "60"
-        
-        # 记录当前配置状态，用于调试
-        _LOGGER.debug(f"Options Flow 当前配置: {config_data}")
-        _LOGGER.debug(f"原始data: {self._config}")
-        _LOGGER.debug(f"options: {self._config_entry.options}")
-        
-        # 显示所有配置参数
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_API_KEY,
-                        default=config_data.get(CONF_API_KEY, "")
-                    ): str,
-                    vol.Required(
-                        CONF_HOST,
-                        default=config_data.get(CONF_HOST, "api.qweather.com")
-                    ): str,
-                    vol.Required(
-                        CONF_UPDATE_INTERVAL,
-                        default=saved_interval
-                    ): vol.In(UPDATE_INTERVAL_OPTIONS),
-                    vol.Required(
-                        CONF_NO_UPDATE_AT_NIGHT,
-                        default=config_data.get(CONF_NO_UPDATE_AT_NIGHT, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_HOURLY,
-                        default=config_data.get(CONF_ENABLE_HOURLY, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_MINUTELY,
-                        default=config_data.get(CONF_ENABLE_MINUTELY, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_WARNING,
-                        default=config_data.get(CONF_ENABLE_WARNING, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_AIR,
-                        default=config_data.get(CONF_ENABLE_AIR, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_YESTERDAY,
-                        default=config_data.get(CONF_ENABLE_YESTERDAY, False)
-                    ): bool,
-                    vol.Required(
-                        CONF_ENABLE_INDICES,
-                        default=config_data.get(CONF_ENABLE_INDICES, False)
-                    ): bool,
-                }
-            )
-        )
+                self._errors["base"] = "base"
+            else:
+                try:
+                    updated = merge_auth(config, user_input)
+                    updated[CONF_UPDATE_INTERVAL] = int(updated[CONF_UPDATE_INTERVAL])
+                except (ValueError, KeyError):
+                    self._errors["base"] = "invalid_auth"
+                else:
+                    error = await self.hass.async_add_executor_job(_validate_credentials, updated)
+                    if not error:
+                        self.hass.config_entries.async_update_entry(self._config_entry, data=updated)
+                        # Preserve noncredential options for older consumers; secrets live in data.
+                        safe_options = {key: value for key, value in updated.items() if key not in (CONF_API_KEY, *JWT_FIELDS)}
+                        return self.async_create_entry(title="", data=safe_options)
+                    self._errors["base"] = error
+            config = {**config, **user_input}
+        intervals = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
+        saved = str(config.get(CONF_UPDATE_INTERVAL, 30))
+        if saved not in intervals:
+            intervals[saved] = saved + "分钟"
+        schema = {
+            vol.Required(CONF_HOST, default=config.get(CONF_HOST, "")): str,
+            **_auth_schema(config),
+            vol.Required(CONF_UPDATE_INTERVAL, default=saved): vol.In(intervals),
+            vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=config.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
+            vol.Optional("minutely_update_interval_minutes", default=int(config.get("minutely_update_interval_minutes", 15))): vol.All(vol.Coerce(int), vol.Range(min=5, max=60)),
+        }
+        for field in (CONF_ENABLE_HOURLY, CONF_ENABLE_MINUTELY, CONF_ENABLE_WARNING, CONF_ENABLE_AIR, CONF_ENABLE_YESTERDAY, CONF_ENABLE_INDICES):
+            schema[vol.Required(field, default=config.get(field, False))] = bool
+        return self.async_show_form(step_id="user", data_schema=vol.Schema(schema), errors=self._errors)

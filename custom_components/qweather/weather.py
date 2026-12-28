@@ -23,6 +23,11 @@ from aiohttp.client_exceptions import ClientConnectorError
 from homeassistant.components import frontend
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
+from .auth import AuthProvider, normalize_host
+from . import weather_v1
+from .weather_v1 import optional_float, optional_int
+from math import gcd
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.core import callback
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.weather import (
@@ -115,11 +120,18 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     except RuntimeError as e:
         pass
     name = config_entry.data.get(CONF_NAME)
-    host = config_entry.data.get(CONF_HOST, "api.qweather.com")
-    api_key = config_entry.data.get(CONF_API_KEY)
+    credentials = {**config_entry.options, **config_entry.data}
+    try:
+        host = normalize_host(credentials.get(CONF_HOST, "api.qweather.com"))
+        auth = AuthProvider(credentials)
+    except ValueError as err:
+        raise ConfigEntryError("Invalid QWeather authentication configuration") from err
+    api_key = credentials.get(CONF_API_KEY)
     unique_id = config_entry.unique_id
     
     # 定位设备或搜索城市
+    location = None
+    zone_or_device = None
     location_mode = config_entry.data.get("location_mode", "device")  # 默认为定位设备
     
     if location_mode == "城市搜索":
@@ -134,11 +146,11 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
             return
         
         # 调用接口获取经纬度
-        geo_url = f"https://{host}/geo/v2/city/lookup?location={city}&lang=zh&key={api_key}"
+        geo_url = f"https://{host}/geo/v2/city/lookup?location={city}&lang=zh"
         session = async_get_clientsession(hass)
         try:
             async with async_timeout.timeout(10):
-                response = await session.get(geo_url)
+                response = await session.get(geo_url, headers=auth.headers(), allow_redirects=False)
                 if response.status != 200:
                     _LOGGER.error(f"获取城市经纬度失败: {response.status}")
                     return
@@ -150,11 +162,11 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
                 latitude = data["location"][0]["lat"]
                 location = f"{longitude},{latitude}"
         except Exception as e:
-            _LOGGER.error(f"获取城市经纬度异常: {str(e)}")
+            _LOGGER.error("City lookup failed: %s", type(e).__name__)
             return
     else:
         # 定位设备模式
-        zone_or_device = config_entry.data.get(CONF_ZONE_OR_DEVICE).split("(")[-1].split(")")[0].strip()
+        zone_or_device = (config_entry.data.get(CONF_ZONE_OR_DEVICE) or "").split("(")[-1].split(")")[0].strip()
         if zone_or_device:
             entity_state = hass.states.get(zone_or_device)
             if entity_state:
@@ -165,6 +177,11 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
             # 使用默认配置的经纬度
             location = config_entry.data.get("location")
     
+    try:
+        weather_v1.forecast_urls(host, location)
+    except (ValueError, TypeError, AttributeError) as err:
+        raise ConfigEntryError("Weather location is missing or invalid") from err
+
     # 优先从data中读取更新间隔值，因为这是用户最新设置的值
     if CONF_UPDATE_INTERVAL in config_entry.data:
         update_interval_minutes = int(config_entry.data.get(CONF_UPDATE_INTERVAL, 30))
@@ -177,11 +194,12 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         _LOGGER.debug(f"配置中的更新间隔原始值: {update_interval_minutes}, 类型: {type(update_interval_minutes)}")
         # 确保是整数
         update_interval_minutes = int(update_interval_minutes)
-    starttime = config_entry.options.get(CONF_STARTTIME, 0)
+    starttime = credentials.get(CONF_STARTTIME, 0)
     no_update_at_night = config_entry.options.get(CONF_NO_UPDATE_AT_NIGHT, False)
     _LOGGER.debug(f"从配置中读取的更新间隔时间: {update_interval_minutes} 分钟")
     config = {}
-    config[CONF_API_KEY] = api_key
+    config["request_auth"] = auth
+    config["minutely_update_interval_minutes"] = int(credentials.get("minutely_update_interval_minutes", update_interval_minutes))
     
     # 添加API功能开关配置 - 优先从data读取，如果没有则从options读取
     config[CONF_ENABLE_HOURLY] = config_entry.data.get(CONF_ENABLE_HOURLY, config_entry.options.get(CONF_ENABLE_HOURLY, False))
@@ -219,7 +237,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         await data.async_update(now)
     
     # 注册定时更新并保存回调对象，以便卸载时取消
-    update_listener = async_track_time_interval(hass, custom_update, timedelta(minutes=update_interval_minutes))
+    period = gcd(data._update_interval_minutes, data._minutely_interval) if data._enable_minutely else data._update_interval_minutes
+    update_listener = async_track_time_interval(hass, custom_update, timedelta(minutes=period))
     _LOGGER.info('[%s]刷新间隔时间: %s 分钟，夜间不更新: %s', name, update_interval_minutes, no_update_at_night)
     
     # 保存定时任务回调到hass.data，供卸载时使用
@@ -482,6 +501,12 @@ class HeFengWeather(WeatherEntity):
                 "cloud_coverage": self._cloud,
                 "visibility": self._vis,
                 "dew_point": self._dew,
+                "wind_gust": self._data._current.get("windGust"),
+                "precipitation_intensity": self._data._current.get("precipIntensity"),
+                "uv_index": self._data._current.get("uvIndex"),
+                "previous_hour_weather": self._data._recent_observations.previous_hour(self._data._location, dt_util.now()),
+                "weather_observation_time": self._data._update_time,
+                "data_attributions": self._data._data_attributions,
                 "apparent_temperature": self._feelslike,
                 ATTR_UPDATE_TIME: self._updatetime,
                 ATTR_MINUTELY_SUMMARY: self._minutely_summary,
@@ -544,7 +569,7 @@ class HeFengWeather(WeatherEntity):
             self._cloud = self._data._cloud
             self._vis = self._data._vis
             self._dew = self._data._dew
-            self._updatetime = self._data._refreshtime
+            self._updatetime = self._data._updatetime
 
 @dataclass
 class Forecast:
@@ -567,6 +592,11 @@ class Forecast:
     cloud_coverage: int = None
     uv_index: int = None
     is_daytime: bool = False
+    temperature_avg: float = None
+    daytime_precipitation_probability: int = None
+    nighttime_precipitation_probability: int = None
+    daytime_wind_gust: float = None
+    nighttime_wind_gust: float = None
 
 @dataclass
 class HourlyForecast:
@@ -582,6 +612,12 @@ class HourlyForecast:
     native_pressure: int = None
     cloud_coverage: int = None
     windscaleday: str = None
+    apparent_temperature: float = None
+    wind_gust: float = None
+    precipitation_intensity: float = None
+    precip_type: str = None
+    uv_index: int = None
+    visibility: float = None
 
 @dataclass
 class WarningData:
@@ -647,13 +683,19 @@ class WeatherData(object):
         self._zone_or_device = zone_or_device
         self._starttime = starttime
         self._location = location
+        self._city_query = config.get("城市搜索")
         self._current: dict = {}
         self._daily_data: list[dict] = []
         self._hourly_data: list[dict] = []
         self._minutely_data: list[dict] = []
         self._warning_data: list[dict] = []
         self._air_data = []
-        self._update_interval_minutes = update_interval_minutes
+        self._geo_data = {}
+        self._retry_until = {}
+        self._update_interval_minutes = max(1, update_interval_minutes)
+        self._minutely_interval = max(1, int(config.get("minutely_update_interval_minutes", update_interval_minutes)))
+        self._update_lock = asyncio.Lock()
+        self._recent_observations = weather_v1.RecentObservations()
         self._sun_data = {} 
         self._air_indices = {}
         self._yesterday_data = {}
@@ -662,6 +704,10 @@ class WeatherData(object):
         # 昨日日期将在每次更新时动态计算，不在初始化时计算
         self._yesterday = None
         self._yesterday_api = None
+        self._history_lookup_key = None
+        self._history_attempt_key = None
+        self._history_retry_at = 0
+        self._data_attributions = []
         
         # 初始化 API URL
         self._update_api_urls()
@@ -689,10 +735,8 @@ class WeatherData(object):
     def _update_api_urls(self):
         """更新所有 API URL"""
         self.geo_url = f"https://{self._host}/geo/v2/city/lookup?location={self._location}&lang=zh"
-        self.now_url = f"https://{self._host}/v7/weather/now?location={self._location}&lang=zh"
-        self.daily_url = f"https://{self._host}/v7/weather/10d?location={self._location}&lang=zh"
+        self.now_url, self.daily_url, self.hourly_url = weather_v1.forecast_urls(self._host, self._location)
         self.air_url = f"https://{self._host}/airquality/v1/current/{self._location.split(',')[1].strip()}/{self._location.split(',')[0].strip()}?lang=zh"
-        self.hourly_url = f"https://{self._host}/v7/weather/24h?location={self._location}&lang=zh"
         self.warning_url = f"https://{self._host}/weatheralert/v1/current/{self._location.split(',')[1].strip()}/{self._location.split(',')[0].strip()}?lang=zh"
         self.indices_url = f"https://{self._host}/v7/indices/1d?type=0&location={self._location}&lang=zh"
         self.yesterday_url = None  # 将在获取到LocationID后动态设置
@@ -875,6 +919,11 @@ class WeatherData(object):
             return False
             
     async def async_update(self, now, force_update=False):
+        """Serialize scheduled and manual updates."""
+        async with self._update_lock:
+            return await self._async_update_locked(now, force_update)
+
+    async def _async_update_locked(self, now, force_update=False):
         """获取天气数据"""
         # 如果是设备模式，每次更新时重新获取设备的经纬度并更新 API URL 
         if self._zone_or_device:
@@ -895,15 +944,15 @@ class WeatherData(object):
                 _LOGGER.error(f"设备 {self._zone_or_device} 不存在")   
 
         # 如果是城市搜索模式，检查配置中是否有城市更新
-        elif "城市搜索" in self._config and self._config.get("location_mode") == "城市搜索":
+        elif "城市搜索" in self._config and self._config.get("location_mode") == "城市搜索" and self._config.get("城市搜索") != self._city_query:
             city = self._config.get("城市搜索")
             _LOGGER.debug(f"城市搜索模式，当前城市: {city}")
             if city:
                 # 调用接口获取经纬度
-                geo_url = f"https://{self._host}/geo/v2/city/lookup?location={city}&lang=zh&key={self._config.get(CONF_API_KEY)}"
+                geo_url = f"https://{self._host}/geo/v2/city/lookup?location={city}&lang=zh"
                 try:
                     async with aiohttp.ClientSession() as session:
-                        async with session.get(geo_url) as response:
+                        async with session.get(geo_url, headers=self._config["request_auth"].headers(), allow_redirects=False) as response:
                             if response.status == 200:
                                 data = await response.json()
                                 if "location" in data and len(data["location"]) > 0:
@@ -927,7 +976,7 @@ class WeatherData(object):
                                     else:
                                         _LOGGER.debug(f"城市位置未变化: {self._location}")
                 except Exception as e:
-                    _LOGGER.error(f"获取城市经纬度异常: {str(e)}")
+                    _LOGGER.error("City lookup failed: %s", type(e).__name__)
         # 设置HTTP连接参数
         timeout = aiohttp.ClientTimeout(total=10)
         connector = aiohttp.TCPConnector(limit=80, force_close=True)
@@ -942,21 +991,22 @@ class WeatherData(object):
             'geo': self._update_interval_minutes * 60,
             'indices': self._update_interval_minutes * 60,
             'yesterday': self._update_interval_minutes * 60,
-            'minutely': self._update_interval_minutes * 60,
+            'minutely': self._minutely_interval * 60,
         }
          
-        if self._responsecode == '402':
+        if self._responsecode in ('402', '429'):
             min_intervals = {k: 7200 for k in min_intervals}
         
         # 设置请求头
-        self.headers = {"X-QW-Api-Key": self._config.get(CONF_API_KEY)}
+        self.headers = self._config["request_auth"].headers()
         
-        _LOGGER.debug("设置请求头headers: %s", self.headers)
         
         # 创建异步任务列表
         current_time = int(datetime.now().timestamp())
         
         async def fetch_data(url, update_attr, data_attr, min_interval, json_key=None, force_update=False):
+            if current_time < self._retry_until.get(data_attr, 0) and not force_update:
+                return False
             last_update = getattr(self, update_attr, 0) or 0
             # 检查是否需要更新，如果是强制更新则跳过时间间隔检查
             
@@ -965,7 +1015,7 @@ class WeatherData(object):
                 return False
             
             try:
-                async with session.get(url) as response:
+                async with session.get(url, allow_redirects=False) as response:
                     # 处理空气质量API返回400的情况
                     if url == self.air_url and response.status == 400:
                         _LOGGER.debug("空气质量API返回400，说明当前地址不支持空气质量数据，设置为空数据")
@@ -973,16 +1023,33 @@ class WeatherData(object):
                         setattr(self, update_attr, current_time)
                         return True
                     
+                    if response.status in (402, 429):
+                        self._retry_until[data_attr] = current_time + 7200
+                        if url == self.now_url:
+                            self._responsecode = str(response.status)
+                        return False
                     response.raise_for_status()
                     json_data = await response.json()
-                    if url == self.now_url and 'code' in json_data:
-                        self._responsecode = json_data.get("code")
+                    if url == self.now_url:
+                        row = weather_v1.current(json_data)
+                        self._data_attributions = [value for value in ((json_data.get("metadata") or {}).get("attributions") or []) if isinstance(value, str)]
+                        json_data = {"now": row}
+                        self._recent_observations.record(self._location, row, dt_util.now())
+                        self._update_time = row["obsTime"]
+                        self._responsecode = "200"
+                    elif url == self.daily_url:
+                        json_data = {"daily": weather_v1.daily(json_data, default_tz=dt_util.now().tzinfo)}
+                    elif url == self.hourly_url:
+                        json_data = {"hourly": weather_v1.hourly(json_data)}
                     
+                    if isinstance(json_data, dict) and "code" in json_data and str(json_data["code"]) != "200":
+                        _LOGGER.warning("Weather API business error: %s", str(json_data["code"])[:12])
+                        return False
                     # 处理预警API的无数据情况
                     if url == self.warning_url and json_data.get('metadata', {}).get('zeroResult', False):
                         setattr(self, data_attr, None)
                         setattr(self, update_attr, current_time)
-                        _LOGGER.info(f"成功访问API: {url}")
+                        _LOGGER.debug("Weather API updated: %s", data_attr)
                         return True
                     
                     if json_key:
@@ -1000,15 +1067,15 @@ class WeatherData(object):
                     if data is not None:
                         setattr(self, data_attr, data)
                         setattr(self, update_attr, current_time)
-                        _LOGGER.info(f"成功访问API: {url}")
+                        _LOGGER.debug("Weather API updated: %s", data_attr)
                         return True
             except asyncio.TimeoutError as e:
                 # 超时时不更新时间戳，允许下次重试
-                _LOGGER.warning("API请求超时 (%s): %s，下次更新将重试", url, str(e))
+                _LOGGER.warning("Weather request timed out: %s", data_attr)
                 return False
             except (aiohttp.ClientError, ValueError) as e:
                 # 其他错误也不更新时间戳，但记录错误
-                _LOGGER.warning("API请求失败 (%s): %s", url, str(e))
+                _LOGGER.warning("Weather request failed: %s (%s)", data_attr, type(e).__name__)
                 return False
             return False
         
@@ -1056,7 +1123,7 @@ class WeatherData(object):
                     if self._enable_indices:
                         api_names.append("indices")
                     api_name = api_names[i] if i < len(api_names) else f"task_{i}"
-                    _LOGGER.warning(f"API请求失败 ({api_name}): {str(result)}")
+                    _LOGGER.warning("Weather request failed (%s): %s", api_name, type(result).__name__)
                     
                     # 如果是超时异常，不更新时间戳以便下次重试
                     if "TimeoutError" in str(type(result)) or "timeout" in str(result).lower():
@@ -1068,15 +1135,25 @@ class WeatherData(object):
                 self._location_id = self._geo_data['location'][0].get("id")
                 if self._location_id and self._enable_yesterday:
                     # 每次更新时重新计算昨日日期
-                    yesterday = datetime.now() - timedelta(days=1)
+                    yesterday = dt_util.now() - timedelta(days=1)
                     self._yesterday = yesterday.strftime("%Y-%m-%d")  # 用于比较的格式
                     self._yesterday_api = yesterday.strftime("%Y%m%d")  # API使用的格式
                     
                     # 使用YYYYMMDD格式供API使用
                     self.yesterday_url = f"https://{self._host}/v7/historical/weather?location={self._location_id}&date={self._yesterday_api}"
                     
-                    # 昨日天气API总是强制更新，因为日期每天都在变化
-                    await fetch_data(self.yesterday_url, '_updatetime_yesterday', '_yesterday_data', min_intervals['yesterday'], None, force_update=True) 
+                    history_key = (self._location_id, self._yesterday_api)
+                    if self._history_attempt_key != history_key:
+                        self._history_attempt_key = history_key
+                        self._history_retry_at = 0
+                        self._yesterday_data = {}
+                    if self._history_lookup_key != history_key and current_time >= self._history_retry_at:
+                        self._history_retry_at = current_time + 3600
+                        if await fetch_data(self.yesterday_url, '_updatetime_yesterday', '_yesterday_data', min_intervals['yesterday'], None, force_update=True):
+                            if isinstance(self._yesterday_data, dict) and isinstance(self._yesterday_data.get("weatherDaily"), dict) and self._yesterday_data["weatherDaily"]:
+                                self._history_lookup_key = history_key
+                            else:
+                                self._yesterday_data = {}
             
             # 单独处理城市信息 - 任何情况都更新
             if True:  # 原条件: if not self._city:
@@ -1098,28 +1175,28 @@ class WeatherData(object):
                     _LOGGER.warning("城市信息解析失败: %s", str(e))
                     self._city = "未知"
         
-        if isinstance(self._current, dict):
+        if isinstance(self._current, dict) and self._current:
             # 标准处理
             self._icon = self._current.get("icon", "")
-            self._native_temperature = float(self._current.get("temp", 0))
-            self._humidity = int(self._current.get("humidity", 0))
+            self._native_temperature = optional_float(self._current.get("temp", 0))
+            self._humidity = optional_int(self._current.get("humidity", 0))
             self._condition = CONDITION_MAP.get(self._current.get("icon", ""), EXCEPTIONAL)
             self._condition_cn = CONDITION_CN_MAP.get(self._current.get("icon", ""), self._current.get("text", ""))
-            self._native_pressure = int(self._current.get("pressure", 0))
-            self._native_wind_speed = float(self._current.get("windSpeed", 0))
-            self._wind_bearing = float(self._current.get("wind360", 0))
+            self._native_pressure = optional_int(self._current.get("pressure", 0))
+            self._native_wind_speed = optional_float(self._current.get("windSpeed", 0))
+            self._wind_bearing = optional_float(self._current.get("wind360", 0))
             self._winddir = self._current.get("windDir", "")
-            self._windscale = int(self._current.get("windScale", 0))
+            self._windscale = optional_int(self._current.get("windScale", 0))
             self._textnight = self._current.get("textNight", "")
             self._winddirday = self._current.get("windDirday", "")
             self._winddirnight = self._current.get("windDirNight", "")
             self._windscaleday = self._current.get("windScaleDay", "")
             self._windscalenight = self._current.get("windScaleNight", "")
             self._iconnight = self._current.get("iconNight", "")
-            self._feelslike = float(self._current.get("feelsLike", 0))
-            self._cloud = int(self._current.get("cloud", 0))
-            self._vis = float(self._current.get("vis", 0))
-            self._dew = float(self._current.get("dew", 0))
+            self._feelslike = optional_float(self._current.get("feelsLike", 0))
+            self._cloud = optional_int(self._current.get("cloud", 0))
+            self._vis = optional_float(self._current.get("vis", 0))
+            self._dew = optional_float(self._current.get("dew", 0))
             
         else:
             _LOGGER.error("实时天气数据格式不正确")
@@ -1128,7 +1205,7 @@ class WeatherData(object):
         if self._update_time:
             try:
                 date_obj = datetime.fromisoformat(self._update_time.replace('Z', '+00:00'))
-                self._updatetime = date_obj.strftime('%Y-%m-%d %H:%M')
+                self._updatetime = dt_util.as_local(date_obj).strftime('%Y-%m-%d %H:%M')
             except ValueError:
                 self._updatetime = "格式错误"
         else:
@@ -1156,9 +1233,9 @@ class WeatherData(object):
         daily_list = []
         if self._daily_data:
             if isinstance(self._daily_data, dict) and 'daily' in self._daily_data:
-                daily_list = self._daily_data['daily']
+                daily_list = list(self._daily_data['daily'])
             elif isinstance(self._daily_data, list):
-                daily_list = self._daily_data
+                daily_list = list(self._daily_data)
             else:
                 daily_list = []
                 _LOGGER.warning("每日预报数据结构异常")
@@ -1168,7 +1245,7 @@ class WeatherData(object):
         if self._enable_yesterday:
             # 添加调试日志
 
-            if self._yesterday_data and isinstance(self._yesterday_data, dict) and 'weatherDaily' in self._yesterday_data:
+            if self._history_lookup_key is not None and self._history_lookup_key == (self._location_id, self._yesterday_api) and self._yesterday_data and isinstance(self._yesterday_data, dict) and 'weatherDaily' in self._yesterday_data:
                 yesterday_weather = self._yesterday_data['weatherDaily']
                 yesterday_date = self._yesterday  # 使用计算的昨日日期 YYYY-MM-DD 格式
                 
@@ -1229,7 +1306,7 @@ class WeatherData(object):
                 _LOGGER.debug("昨日天气功能未启用，跳过处理")
         
         # 从每日预报数据中提取今天日期的日出日落
-        today_date = datetime.now().strftime('%Y-%m-%d')
+        today_date = dt_util.now().strftime('%Y-%m-%d')
         for daily in daily_list:
             # 如果是今天的数据，提取日出日落信息
             if daily.get("fxDate") == today_date:
@@ -1240,23 +1317,28 @@ class WeatherData(object):
             
             self._daily_forecast.append(Forecast(
                     datetime=daily.get("fxDate", ""),
-                    native_temperature=float(daily.get("tempMax", 0)),
-                    native_temp_low=float(daily.get("tempMin", 0)),
+                    native_temperature=optional_float(daily.get("tempMax", 0)),
+                    native_temp_low=optional_float(daily.get("tempMin", 0)),
                     condition=CONDITION_MAP.get(daily.get("iconDay", ""), EXCEPTIONAL),
                     text=daily.get("textDay", ""),
-                    wind_bearing=float(daily.get("wind360Day", 0)),
-                    native_wind_speed=float(daily.get("windSpeedDay", 0)),
-                    native_precipitation=float(daily.get("precip", 0)),
-                    humidity=float(daily.get("humidity", 0)),
-                    native_pressure=float(daily.get("pressure", 0)),
+                    wind_bearing=optional_float(daily.get("wind360Day", 0)),
+                    native_wind_speed=optional_float(daily.get("windSpeedDay", 0)),
+                    native_precipitation=optional_float(daily.get("precip", 0)),
+                    humidity=optional_float(daily.get("humidity", 0)),
+                    native_pressure=optional_float(daily.get("pressure", 0)),
                     textnight=daily.get("textNight", ""),
                     winddirday=daily.get("windDirDay", ""),
                     winddirnight=daily.get("windDirNight", ""),
                     windscaleday=daily.get("windScaleDay", ""),
                     windscalenight=daily.get("windScaleNight", ""),
-                    cloud_coverage=int(daily.get("cloud", 0)),
-                    visibility=int(daily.get("vis", 0)),
-                    uv_index=int(daily.get("uvIndex", 0))
+                    cloud_coverage=optional_int(daily.get("cloud", 0)),
+                    visibility=optional_int(daily.get("vis", 0)),
+                    uv_index=optional_int(daily.get("uvIndex", 0)),
+                    temperature_avg=daily.get("tempAvg"),
+                    daytime_precipitation_probability=daily.get("popDay"),
+                    nighttime_precipitation_probability=daily.get("popNight"),
+                    daytime_wind_gust=daily.get("gustDay"),
+                    nighttime_wind_gust=daily.get("gustNight")
                 ))
         
         # 处理小时预报
@@ -1276,17 +1358,23 @@ class WeatherData(object):
                 
                 self._hourly_forecast.append(HourlyForecast(
                     datetime=time_str,
-                    native_temperature=float(hourly.get("temp", 0)),
+                    native_temperature=optional_float(hourly.get("temp", 0)),
                     condition=CONDITION_MAP.get(hourly.get("icon", ""), EXCEPTIONAL),
                     text=hourly.get("text", ""),
-                    wind_bearing=float(hourly.get("wind360", 0)),
-                    native_wind_speed=float(hourly.get("windSpeed", 0)),
-                    native_precipitation=float(hourly.get("precip", 0)),
-                    humidity=float(hourly.get("humidity", 0)),
-                    probable_precipitation=int(hourly.get("pop", 0)),
-                    native_pressure=float(hourly.get("pressure", 0)),
-                    cloud_coverage=int(hourly.get("cloud", 0)) if hourly.get("cloud") is not None else None,
-                    windscaleday=str(hourly.get("windScale", "0")) if hourly.get("windScale") is not None else "0"
+                    wind_bearing=optional_float(hourly.get("wind360", 0)),
+                    native_wind_speed=optional_float(hourly.get("windSpeed", 0)),
+                    native_precipitation=optional_float(hourly.get("precip", 0)),
+                    humidity=optional_float(hourly.get("humidity", 0)),
+                    probable_precipitation=optional_int(hourly.get("pop", 0)),
+                    native_pressure=optional_float(hourly.get("pressure", 0)),
+                    cloud_coverage=optional_int(hourly.get("cloud", 0)) if hourly.get("cloud") is not None else None,
+                    windscaleday=str(hourly.get("windScale", "0")) if hourly.get("windScale") is not None else "0",
+                    apparent_temperature=hourly.get("feelsLike"),
+                    wind_gust=hourly.get("windGust"),
+                    precipitation_intensity=hourly.get("precipIntensity"),
+                    precip_type=hourly.get("precipType"),
+                    uv_index=hourly.get("uvIndex"),
+                    visibility=hourly.get("vis")
                 ))
 
         # 处理分钟预报
@@ -1405,17 +1493,17 @@ class WeatherData(object):
             for daily in daily_list:
                 self._daily_twice_forecast.append(Forecast(
                     datetime=daily.get("fxDate", ""),
-                    native_temperature=float(daily.get("tempMax", 0)),
+                    native_temperature=optional_float(daily.get("tempMax", 0)),
                     condition=CONDITION_MAP.get(daily.get("iconDay", ""), EXCEPTIONAL),
                     is_daytime=True,
-                    humidity=float(daily.get("humidity", 0))
+                    humidity=optional_float(daily.get("humidity", 0))
                 ))
                 self._daily_twice_forecast.append(Forecast(
                     datetime=daily.get("fxDate", ""),
-                    native_temp_low=float(daily.get("tempMin", 0)),
+                    native_temp_low=optional_float(daily.get("tempMin", 0)),
                     condition=CONDITION_MAP.get(daily.get("iconNight", ""), EXCEPTIONAL),
                     is_daytime=False,
-                    humidity=float(daily.get("humidity", 0))
+                    humidity=optional_float(daily.get("humidity", 0))
                 ))
         
         # 处理天气预警
@@ -1447,7 +1535,7 @@ class WeatherData(object):
                 )) 
         
         # 处理API响应状态
-        if self._responsecode == '402':
+        if self._responsecode in ('402', '429'):
             _LOGGER.warning("API请求超过访问次数")
         elif self._responsecode == '200':
             _LOGGER.info("")

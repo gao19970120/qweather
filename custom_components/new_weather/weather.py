@@ -168,20 +168,22 @@ class NewWeatherBridgeEntity(WeatherEntity):
 
     def _build_current_hour_snapshot(self) -> dict | None:
         temp = self.native_temperature
-        if temp is None:
+        observed = self._attr("weather_observation_time")
+        if temp is None or not observed or self._forecast_hour_key(observed) != dt_util.now().strftime("%Y-%m-%d %H"):
             return None
 
         return {
             ATTR_FORECAST_TIME: dt_util.now().strftime("%Y-%m-%d %H:00"),
             ATTR_FORECAST_NATIVE_TEMP: temp,
             ATTR_FORECAST_CONDITION: self.condition,
-            ATTR_FORECAST_NATIVE_PRECIPITATION: 0.0,
-            ATTR_FORECAST_NATIVE_WIND_SPEED: self.native_wind_speed or 0,
-            ATTR_FORECAST_WIND_BEARING: self.wind_bearing or 0,
-            ATTR_FORECAST_PRECIPITATION_PROBABILITY: 0,
-            ATTR_FORECAST_NATIVE_PRESSURE: self.native_pressure or 0,
+            ATTR_FORECAST_NATIVE_PRECIPITATION: None,
+            ATTR_FORECAST_NATIVE_WIND_SPEED: self.native_wind_speed,
+            ATTR_FORECAST_WIND_BEARING: self.wind_bearing,
+            ATTR_FORECAST_PRECIPITATION_PROBABILITY: None,
+            ATTR_FORECAST_NATIVE_PRESSURE: self.native_pressure,
             "text": self._attr("condition_cn", ""),
-            "humidity": self.humidity or 0,
+            "humidity": self.humidity,
+            "source": "current_observation",
             "cloud_coverage": self._attr("cloud_coverage"),
             "windscaleday": str(self._attr("windscale", "0") or "0"),
         }

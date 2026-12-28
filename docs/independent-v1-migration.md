@@ -1,0 +1,25 @@
+# 独立版 QWeather 迁移记录
+日期：2026-12-28。维护分支：independent-v1。
+
+## 基线
+以 173 实际部署的 QWeather 6.9 / new_weather 1.0.0 为基线（提交 288c350），而不是 upstream main 或旧 fork 的版本标签。包含现场服务、卡片及新图标；未复制 HA 的配置、数据库、账号、密钥、备份和运行时缓存。旧仓库内未部署的静态资源仍保留便于兼容。之后仅在本分支独立维护；不自动合并 xiaoshi 更新。保留原著作权和许可证。
+
+## API 现状和 beta 迁移
+- current /weather/v1/current/{lat}/{lon}, daily /weather/v1/daily/{lat}/{lon}?days=10, hourly /weather/v1/hourly/{lat}/{lon}?hours=24，加 localTime=true。保持原 10 天、24 小时和实体/属性格式，坐标顺序和量纲显式转换。
+- AQI /airquality/v1/current、预警 /weatheralert/v1/current 已经迁移；GeoAPI、分钟降水、生活指数继续现有接口，不机械替换所有 v7。
+- 日预报官方样例无 pressure、visibility，不填 0。昼/夜降水相加是按接口给出的时段汇总，并非额外的全天实测；仍需现场验证。
+- 新属性提供逐小时体感、阵风、降水强度、类型、UV、能见度；逐日均温、昼夜降水概率和阵风。先增量输出，不重画 UI。保留来源声明及 v1 数据归因元数据。30 天/240 小时能力可后续变为选项；默认不增加请求量和 HA state attribute 体积。
+- 旧版新增/选项流程输出完整配置和请求头，已移除；统一通过 auth provider，禁止把 key 拼进 Geo URL，不随重定向传递凭据。
+
+## JWT
+新条目默认 JWT (Ed25519)，旧 API Key 条目自动继续原认证；用户在 HA 集成选项切换。JWT 需要官方控制台 Developer ID、Project ID、Credential ID 和 PEM 私钥。私钥由用户自行在受信任的本地设置页提供，不能写 Git、聊天或日志。短寿命签名、自动更新 token；失败不自动降级，不混用两种认证。选项修改前用 v1 current 校验，401/403 与额度及通信错误分开。支持专属 QWeather Host；旧共享域名仍可配置但需关注停用。
+
+## 昨日和上小时
+1. 昨日继续使用现有官方 v7 Time Machine，在位置或日期改变时获取，成功后不每次天气刷新都重新请求；失败按小时尝试，不把旧日期冒充昨日。新版历史 API 尚未公布，待官方发布替换独立的历史提供者。
+2. 上小时从实际收到的 v1 current validTime 快照取上一个小时的最近一条，附来源 recent_qweather_current 和观测时间，短期内存缓存、按位置隔离。单独属性 previous_hour_weather，避免向 HA 未来预报服务塞过去的记录。初次运行、重启、缺失数据或切换地点时可能没有值，不填 0 或拿预报冒充观测。后续在确认数据使用许可与 Recorder 实际保留情况后增加已有历史的可选恢复（不额外长期复制第三方数据）；自己的户外传感器可另作独立来源。新版历史服务上线前，不保证无缝补足停机期间历史或昨日全天真实极值。UI 暂不改外观。
+3. 如旧接口先停止，显示历史暂不可用；可选其他气象提供者作为明确标注的模型参考而不是伪造和风实况。官方文档 https://dev.qweather.com/docs/api/time-machine/ 和 https://dev.qweather.com/docs/deprecated/ 。
+
+## 其他审计与后续
+- 恢复分钟降水独立调度，普通间隔仍 30 分钟（已有配置优先）。避免并发更新，逐接口限额/失败退避和响应校验后续继续完善。测试设备 tracker 位置切换、重启、夜间暂停、重复配置、时区。
+- 保留 qweather/new_weather domain、unique_id、服务与配套前端。先在测试环境验证配置 UI、实际 API 样例、卡片及 HA 重载，确认后才备份和更新 173；两套集成一起版本化。此分支为 beta，不是可直接无验证安装的发行版。GitHub main 尚未改；使用 HACS 前需明确选择独立分支/发行版本。
+- Windows 离线运行 python -m pytest tests/test_independent_v1.py -q 和 python -m compileall -q custom_components。未使用真实凭据调用 API，未加载 Home Assistant，未重启 173。此阶段只证明独立函数和源码语法，不证明真实服务或实体运行。

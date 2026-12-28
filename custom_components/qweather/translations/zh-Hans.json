@@ -1,101 +1,119 @@
 {
-    "services": {
-        "update_weather": {
-            "name": "强制更新",
-            "description": "手动强制更新QWeather天气数据",
-            "fields": {
-                "entity_id": {
-                    "name": "天气实体",
-                    "description": "要更新的天气实体ID"
-                }
-            }
+  "services": {
+    "update_weather": {
+      "name": "强制更新",
+      "description": "手动强制更新QWeather天气数据",
+      "fields": {
+        "entity_id": {
+          "name": "天气实体",
+          "description": "要更新的天气实体ID"
         }
-    },
-    "config": {
+      }
+    }
+  },
+  "config": {
+    "title": "和风天气",
+    "step": {
+      "user": {
         "title": "和风天气",
-        "step": {
-            "user": {
-                "title": "和风天气",
-                "description": "",
-                "data": {
-                    "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
-                    "api_key": "API 密钥",
-                    "api_version": "API版本,默认是v7,请不要修改",
-                    "name" : "名称（不可重复）"
-                } 
-              },
-              "mode": {
-                  "title": "和风天气",
-                  "description": "选择模式",
-                  "data": {
-                      "location_mode": " "
-                  } 
-              },
-              "device": {
-                  "title": "和风天气",
-                  "description": "选择获取定位设备",
-                  "data": {
-                     "zone_or_device": " "
-                  } 
-              },
-              "city": {
-                  "title": "和风天气",
-                  "description": "输入城市"
-              },
-              "update_interval": {
-                  "title": "和风天气",
-                  "description": "数据更新周期",
-                  "data": {
-                  "update_interval_minutes": " ",
-                  "no_update_at_night": "数据夜间不更新"
-                  } 
-              },
-              "api_features": {
-                  "title": "和风天气",
-                  "description": "选择需要启用的API功能（未启用的功能不会消耗API调用次数）",
-                  "data": {
-                      "enable_hourly": "启用小时天气",
-                      "enable_warning": "启用天气预警",
-                      "enable_air": "启用空气质量",
-                      "enable_yesterday": "启用昨日天气",
-                      "enable_sun": "启用日出日落",
-                      "enable_indices": "启用天气指数",
-                      "enable_minutely": "启用分钟天气"
-                  } 
-              }
-
-        },
-        "error": {
-            "communication": "Key可能无效，请检查输入值.",
-            "base": "启用分钟天气必须先启用小时天气"
-        },
-        "abort": {
-            "single_instance_allowed": "仅允许单个配置.",
-            "already_configured": "请勿重复配置."
+        "description": "",
+        "data": {
+          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
+          "api_key": "API Key（已有有效密钥可留空）",
+          "api_version": "API版本,默认是v7,请不要修改",
+          "name": "名称（不可重复）",
+          "auth_type": "认证方式（推荐 JWT）",
+          "jwt_developer_id": "开发者 ID",
+          "jwt_project_id": "项目 ID",
+          "jwt_key_id": "凭据 ID",
+          "jwt_private_key": "Ed25519 PEM 私钥（已有有效私钥可留空）"
         }
+      },
+      "mode": {
+        "title": "和风天气",
+        "description": "选择模式",
+        "data": {
+          "location_mode": " "
+        }
+      },
+      "device": {
+        "title": "和风天气",
+        "description": "选择获取定位设备",
+        "data": {
+          "zone_or_device": " "
+        }
+      },
+      "city": {
+        "title": "和风天气",
+        "description": "输入城市"
+      },
+      "update_interval": {
+        "title": "和风天气",
+        "description": "数据更新周期",
+        "data": {
+          "update_interval_minutes": " ",
+          "no_update_at_night": "数据夜间不更新",
+          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）"
+        }
+      },
+      "api_features": {
+        "title": "和风天气",
+        "description": "选择需要启用的API功能（未启用的功能不会消耗API调用次数）",
+        "data": {
+          "enable_hourly": "启用小时天气",
+          "enable_warning": "启用天气预警",
+          "enable_air": "启用空气质量",
+          "enable_yesterday": "启用昨日天气",
+          "enable_sun": "启用日出日落",
+          "enable_indices": "启用天气指数",
+          "enable_minutely": "启用分钟天气"
+        }
+      }
     },
-    "options": {
-      "step": {
-        "user": {
-          "title": "和风天气",
-          "description": "修改和风天气集成配置选项。更改配置后需要重新加载集成才能生效。",
-          "data": {
-              "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
-              "api_key": "API 密钥",
-              "api_version": "API版本,默认是v7,请不要修改",
-              "name" : "名称（不可重复）",
-              "zone_or_device": "选择获取定位设备",
-              "update_interval_minutes": "数据更新周期",
-              "no_update_at_night": "数据夜间不更新",
-              "enable_hourly": "启用小时天气",
-              "enable_warning": "启用天气预警",
-              "enable_air": "启用空气质量",
-              "enable_yesterday": "启用昨日天气",
-              "enable_sun": "启用日出日落",
-              "enable_indices": "启用天气指数",
-              "enable_minutely": "启用分钟天气"
-          } 
+    "error": {
+      "communication": "无法连接或校验天气接口",
+      "base": "启用分钟天气必须先启用小时天气",
+      "invalid_auth": "认证信息或 API Host 无效",
+      "quota": "请求额度或限额受限"
+    },
+    "abort": {
+      "single_instance_allowed": "仅允许单个配置.",
+      "already_configured": "请勿重复配置."
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "title": "和风天气",
+        "description": "修改和风天气集成配置选项。更改配置后需要重新加载集成才能生效。",
+        "data": {
+          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
+          "api_key": "API Key（已有有效密钥可留空）",
+          "api_version": "API版本,默认是v7,请不要修改",
+          "name": "名称（不可重复）",
+          "zone_or_device": "选择获取定位设备",
+          "update_interval_minutes": "数据更新周期",
+          "no_update_at_night": "数据夜间不更新",
+          "enable_hourly": "启用小时天气",
+          "enable_warning": "启用天气预警",
+          "enable_air": "启用空气质量",
+          "enable_yesterday": "启用昨日天气",
+          "enable_sun": "启用日出日落",
+          "enable_indices": "启用天气指数",
+          "enable_minutely": "启用分钟天气",
+          "auth_type": "认证方式（推荐 JWT）",
+          "jwt_developer_id": "开发者 ID",
+          "jwt_project_id": "项目 ID",
+          "jwt_key_id": "凭据 ID",
+          "jwt_private_key": "Ed25519 PEM 私钥（已有有效私钥可留空）",
+          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）"
         }
+      }
+    },
+    "error": {
+      "communication": "无法连接或校验天气接口",
+      "invalid_auth": "认证信息或 API Host 无效",
+      "quota": "请求额度或限额受限"
     }
   }
 }
