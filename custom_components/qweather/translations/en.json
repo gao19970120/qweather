@@ -12,30 +12,37 @@
     }
   },
   "config": {
-    "title": "Colorfulclouds Weather",
+    "title": "QWeather",
     "step": {
-      "user": {
-        "title": "Colorfulclouds Weather",
-        "description": "If you need help with the configuration have a look here: https://github.com/fineemb/Colorfulclouds-weather",
-        "data": {
-          "host": "API Host",
-          "api_key": "API key (blank keeps existing)",
-          "use_token": "Use JSON Web Token",
-          "project_id": "project id",
-          "key_id": "key id",
-          "private_key": "private key",
-          "api_version": "API version, default: v7",
-          "name": "Name",
-          "auth_type": "Authentication (JWT recommended)",
-          "jwt_developer_id": "Developer ID",
-          "jwt_project_id": "Project ID",
-          "jwt_key_id": "Credential ID",
-          "jwt_private_key": "Ed25519 PEM private key (blank keeps existing)"
-        }
-      },
       "update_interval": {
         "data": {
           "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)"
+        }
+      },
+      "user": {
+        "title": "Choose authentication",
+        "description": "Choose JWT or API Key; only the selected credentials will appear on the next screen.",
+        "data": {
+          "auth_type": "Authentication (JWT recommended)"
+        }
+      },
+      "api_key": {
+        "title": "API Key authentication",
+        "data": {
+          "host": "API Host",
+          "name": "Name",
+          "api_key": "API Key"
+        }
+      },
+      "jwt": {
+        "title": "JWT (Ed25519) authentication",
+        "data": {
+          "host": "API Host",
+          "name": "Name",
+          "jwt_developer_id": "Developer ID",
+          "jwt_project_id": "Project ID",
+          "jwt_key_id": "Credential ID",
+          "jwt_private_key": "Ed25519 PEM private key"
         }
       }
     },
@@ -51,31 +58,56 @@
   },
   "options": {
     "step": {
-      "user": {
+      "init": {
+        "title": "Choose authentication",
+        "description": "Choose JWT or API Key; only the selected credentials will appear on the next screen.",
+        "data": {
+          "auth_type": "Authentication (JWT recommended)"
+        }
+      },
+      "api_key": {
+        "title": "API Key authentication",
         "data": {
           "update_interval_minutes": "update interval minutes(5-1440 minutes),default 10 minutes",
-          "grid_weather": "Use Grid weather",
           "enable_hourly": "Enable Hourly Weather",
           "enable_warning": "Enable Weather Warning",
           "enable_air": "Enable Air Quality",
           "enable_yesterday": "Enable Yesterday Weather",
-          "enable_sun": "Enable Sunrise/Sunset",
           "enable_indices": "Enable Weather Indices",
-          "auth_type": "Authentication (JWT recommended)",
+          "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)",
+          "host": "API Host",
+          "enable_minutely": "Enable minute precipitation",
+          "no_update_at_night": "Do not update at night",
+          "api_key": "API Key"
+        },
+        "description": "Leave an existing secret blank only when keeping the same authentication method. Changing methods requires new credentials. Settings are saved only after validation."
+      },
+      "jwt": {
+        "title": "JWT (Ed25519) authentication",
+        "data": {
+          "update_interval_minutes": "update interval minutes(5-1440 minutes),default 10 minutes",
+          "enable_hourly": "Enable Hourly Weather",
+          "enable_warning": "Enable Weather Warning",
+          "enable_air": "Enable Air Quality",
+          "enable_yesterday": "Enable Yesterday Weather",
+          "enable_indices": "Enable Weather Indices",
+          "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)",
+          "host": "API Host",
+          "enable_minutely": "Enable minute precipitation",
+          "no_update_at_night": "Do not update at night",
           "jwt_developer_id": "Developer ID",
           "jwt_project_id": "Project ID",
           "jwt_key_id": "Credential ID",
-          "jwt_private_key": "Ed25519 PEM private key (blank keeps existing)",
-          "api_key": "API key (blank keeps existing)",
-          "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)"
+          "jwt_private_key": "Ed25519 PEM private key"
         },
-        "description": "Set the parameters you need to obtain the forecast data, and the integration will take effect only after Reload."
+        "description": "Leave an existing secret blank only when keeping the same authentication method. Changing methods requires new credentials. Settings are saved only after validation."
       }
     },
     "error": {
       "communication": "Could not reach or validate the weather API",
       "invalid_auth": "Invalid credentials or API host",
-      "quota": "Request quota or rate limit"
+      "quota": "Request quota or rate limit",
+      "minutely_requires_hourly": "Minute precipitation requires hourly weather"
     }
   }
 }

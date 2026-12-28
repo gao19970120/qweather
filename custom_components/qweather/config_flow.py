@@ -32,15 +32,32 @@ from .auth import AUTH_TYPE, JWT, API_KEY, JWT_FIELDS, AuthProvider, merge_auth,
 
 _LOGGER = logging.getLogger(__name__)
 
-def _auth_schema(config, *, new=False):
-    return {
-        vol.Required(AUTH_TYPE, default=config.get(AUTH_TYPE, JWT if new else API_KEY)): vol.In({JWT: "JWT (Ed25519)", API_KEY: "API Key"}),
-        vol.Optional(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
-        vol.Optional("jwt_developer_id", default=config.get("jwt_developer_id", "")): str,
-        vol.Optional("jwt_project_id", default=config.get("jwt_project_id", "")): str,
-        vol.Optional("jwt_key_id", default=config.get("jwt_key_id", "")): str,
-        vol.Optional("jwt_private_key"): TextSelector(TextSelectorConfig(multiline=True)),
-    }
+def _auth_choice(config=None, *, new=False):
+    """Choose the mode first; HA renders a different schema on the next step."""
+    config = config or {}
+    default = config.get(AUTH_TYPE) or (JWT if new else API_KEY)
+    return vol.Schema({
+        vol.Required(AUTH_TYPE, default=default): vol.In({JWT: "JWT (Ed25519)", API_KEY: "API Key"}),
+    })
+
+
+def _credential_schema(mode, config, saved=None):
+    """Only display the selected credentials; never preload secret values."""
+    saved = saved or {}
+    keep_existing = (saved.get(AUTH_TYPE) or API_KEY) == mode
+    if mode == API_KEY:
+        marker = vol.Optional if keep_existing and saved.get(CONF_API_KEY) else vol.Required
+        return {marker(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}
+    if mode != JWT:
+        raise ValueError("Unknown authentication type")
+    fields = {}
+    for field in JWT_FIELDS[:-1]:
+        value = config.get(field)
+        marker = vol.Required(field, default=value) if value else vol.Required(field)
+        fields[marker] = str
+    marker = vol.Optional if keep_existing and saved.get("jwt_private_key") else vol.Required
+    fields[marker("jwt_private_key")] = TextSelector(TextSelectorConfig(multiline=True))
+    return fields
 
 
 def _validate_credentials(config):
@@ -84,40 +101,40 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.user_input = {}
     
     async def async_step_user(self, user_input=None):
-        """第1步：输入基本信息（名称、API密钥、API主机）"""
-        self._errors = {}
-        
+        """Select authentication before requesting any credentials."""
+        if user_input is not None:
+            if user_input[AUTH_TYPE] == JWT:
+                return await self.async_step_jwt()
+            return await self.async_step_api_key()
+        return self.async_show_form(step_id="user", data_schema=_auth_choice(new=True))
+
+    async def async_step_api_key(self, user_input=None):
+        return await self._async_credentials(API_KEY, user_input)
+
+    async def async_step_jwt(self, user_input=None):
+        return await self._async_credentials(JWT, user_input)
+
+    async def _async_credentials(self, mode, user_input=None):
+        errors = {}
         if user_input is not None:
             try:
-                config = merge_auth({}, user_input)
+                config = merge_auth({}, {**user_input, AUTH_TYPE: mode})
             except ValueError:
-                self._errors["base"] = "invalid_auth"
-                return await self._show_user_form(user_input)
-            error = await self.hass.async_add_executor_job(_validate_credentials, config)
-            if error:
-                self._errors["base"] = error
-                return await self._show_user_form(user_input)
-            self.user_input = config
-            return await self.async_step_mode()
-        return await self._show_user_form(user_input)
-
-    async def _show_user_form(self, user_input=None):
-        """显示第1步表单：基本信息"""
-        if user_input is None:
-            user_input = {}
-        
+                errors["base"] = "invalid_auth"
+            else:
+                error = await self.hass.async_add_executor_job(_validate_credentials, config)
+                if not error:
+                    self.user_input = config
+                    return await self.async_step_mode()
+                errors["base"] = error
+        values = user_input or {}
         data_schema = vol.Schema({
-            vol.Required(CONF_NAME, default=user_input.get(CONF_NAME, "我的家")): str,
-            vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "")): str,
-            **_auth_schema(user_input, new=True),
+            vol.Required(CONF_NAME, default=values.get(CONF_NAME, "我的家")): str,
+            vol.Required(CONF_HOST, default=values.get(CONF_HOST, "")): str,
+            **_credential_schema(mode, values),
         })
-        
-        return self.async_show_form(
-            step_id="user",
-            data_schema=data_schema,
-            errors=self._errors,
-        )
-    
+        return self.async_show_form(step_id=mode, data_schema=data_schema, errors=errors)
+
     async def async_step_mode(self, user_input=None):
         """第2步：选择模式（选择设备或城市搜索）"""
         self._errors = {}
@@ -353,21 +370,35 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
         self._config_entry = config_entry
         self._errors = {}
 
-    async def async_step_init(self, user_input=None):
-        return await self.async_step_user(user_input)
+    def _saved_config(self):
+        return {**self._config_entry.options, **self._config_entry.data}
 
-    async def async_step_user(self, user_input=None):
-        config = {**self._config_entry.options, **self._config_entry.data}
-        self._errors = {}
+    async def async_step_init(self, user_input=None):
+        """Keep the current mode selected by default for existing entries."""
+        if user_input is not None:
+            if user_input[AUTH_TYPE] == JWT:
+                return await self.async_step_jwt()
+            return await self.async_step_api_key()
+        return self.async_show_form(step_id="init", data_schema=_auth_choice(self._saved_config()))
+
+    async def async_step_api_key(self, user_input=None):
+        return await self._async_credentials(API_KEY, user_input)
+
+    async def async_step_jwt(self, user_input=None):
+        return await self._async_credentials(JWT, user_input)
+
+    async def _async_credentials(self, mode, user_input=None):
+        saved_config = self._saved_config()
+        errors = {}
         if user_input is not None:
             if user_input.get(CONF_ENABLE_MINUTELY) and not user_input.get(CONF_ENABLE_HOURLY):
-                self._errors["base"] = "base"
+                errors["base"] = "minutely_requires_hourly"
             else:
                 try:
-                    updated = merge_auth(config, user_input)
+                    updated = merge_auth(saved_config, {**user_input, AUTH_TYPE: mode})
                     updated[CONF_UPDATE_INTERVAL] = int(updated[CONF_UPDATE_INTERVAL])
                 except (ValueError, KeyError):
-                    self._errors["base"] = "invalid_auth"
+                    errors["base"] = "invalid_auth"
                 else:
                     error = await self.hass.async_add_executor_job(_validate_credentials, updated)
                     if not error:
@@ -375,19 +406,23 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
                         # Preserve noncredential options for older consumers; secrets live in data.
                         safe_options = {key: value for key, value in updated.items() if key not in (CONF_API_KEY, *JWT_FIELDS)}
                         return self.async_create_entry(title="", data=safe_options)
-                    self._errors["base"] = error
-            config = {**config, **user_input}
+                    errors["base"] = error
+        config = dict(saved_config)
+        if (saved_config.get(AUTH_TYPE) or API_KEY) != mode:
+            for field in (CONF_API_KEY, *JWT_FIELDS):
+                config.pop(field, None)
+        config.update(user_input or {})
         intervals = {"10": "10分钟", "20": "20分钟", "30": "30分钟", "60": "60分钟", "99999": "99999分钟"}
         saved = str(config.get(CONF_UPDATE_INTERVAL, 30))
         if saved not in intervals:
             intervals[saved] = saved + "分钟"
         schema = {
             vol.Required(CONF_HOST, default=config.get(CONF_HOST, "")): str,
-            **_auth_schema(config),
+            **_credential_schema(mode, config, saved_config),
             vol.Required(CONF_UPDATE_INTERVAL, default=saved): vol.In(intervals),
             vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=config.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
             vol.Optional("minutely_update_interval_minutes", default=int(config.get("minutely_update_interval_minutes", 15))): vol.All(vol.Coerce(int), vol.Range(min=5, max=60)),
         }
         for field in (CONF_ENABLE_HOURLY, CONF_ENABLE_MINUTELY, CONF_ENABLE_WARNING, CONF_ENABLE_AIR, CONF_ENABLE_YESTERDAY, CONF_ENABLE_INDICES):
             schema[vol.Required(field, default=config.get(field, False))] = bool
-        return self.async_show_form(step_id="user", data_schema=vol.Schema(schema), errors=self._errors)
+        return self.async_show_form(step_id=mode, data_schema=vol.Schema(schema), errors=errors)

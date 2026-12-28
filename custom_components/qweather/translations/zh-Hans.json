@@ -14,21 +14,6 @@
   "config": {
     "title": "和风天气",
     "step": {
-      "user": {
-        "title": "和风天气",
-        "description": "",
-        "data": {
-          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
-          "api_key": "API Key（已有有效密钥可留空）",
-          "api_version": "API版本,默认是v7,请不要修改",
-          "name": "名称（不可重复）",
-          "auth_type": "认证方式（推荐 JWT）",
-          "jwt_developer_id": "开发者 ID",
-          "jwt_project_id": "项目 ID",
-          "jwt_key_id": "凭据 ID",
-          "jwt_private_key": "Ed25519 PEM 私钥（已有有效私钥可留空）"
-        }
-      },
       "mode": {
         "title": "和风天气",
         "description": "选择模式",
@@ -68,6 +53,32 @@
           "enable_indices": "启用天气指数",
           "enable_minutely": "启用分钟天气"
         }
+      },
+      "user": {
+        "title": "选择认证方式",
+        "description": "选择 JWT 或 API Key，下一步仅填写对应的认证信息。",
+        "data": {
+          "auth_type": "认证方式（推荐 JWT）"
+        }
+      },
+      "api_key": {
+        "title": "API Key 认证",
+        "data": {
+          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
+          "name": "名称（不可重复）",
+          "api_key": "API Key"
+        }
+      },
+      "jwt": {
+        "title": "JWT (Ed25519) 认证",
+        "data": {
+          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
+          "name": "名称（不可重复）",
+          "jwt_developer_id": "开发者 ID",
+          "jwt_project_id": "项目 ID",
+          "jwt_key_id": "凭据 ID",
+          "jwt_private_key": "Ed25519 PEM 私钥"
+        }
       }
     },
     "error": {
@@ -83,37 +94,56 @@
   },
   "options": {
     "step": {
-      "user": {
-        "title": "和风天气",
-        "description": "修改和风天气集成配置选项。更改配置后需要重新加载集成才能生效。",
+      "init": {
+        "title": "选择认证方式",
+        "description": "选择 JWT 或 API Key，下一步仅填写对应的认证信息。",
+        "data": {
+          "auth_type": "认证方式（推荐 JWT）"
+        }
+      },
+      "api_key": {
+        "title": "API Key 认证",
         "data": {
           "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
-          "api_key": "API Key（已有有效密钥可留空）",
-          "api_version": "API版本,默认是v7,请不要修改",
-          "name": "名称（不可重复）",
-          "zone_or_device": "选择获取定位设备",
           "update_interval_minutes": "数据更新周期",
           "no_update_at_night": "数据夜间不更新",
           "enable_hourly": "启用小时天气",
           "enable_warning": "启用天气预警",
           "enable_air": "启用空气质量",
           "enable_yesterday": "启用昨日天气",
-          "enable_sun": "启用日出日落",
           "enable_indices": "启用天气指数",
           "enable_minutely": "启用分钟天气",
-          "auth_type": "认证方式（推荐 JWT）",
+          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）",
+          "api_key": "API Key"
+        },
+        "description": "同一认证方式的已有密钥可留空，切换方式需要填写新凭据。校验成功后才保存。"
+      },
+      "jwt": {
+        "title": "JWT (Ed25519) 认证",
+        "data": {
+          "host": "API 主机地址（xxxxxx.re.qweatherapi.com）",
+          "update_interval_minutes": "数据更新周期",
+          "no_update_at_night": "数据夜间不更新",
+          "enable_hourly": "启用小时天气",
+          "enable_warning": "启用天气预警",
+          "enable_air": "启用空气质量",
+          "enable_yesterday": "启用昨日天气",
+          "enable_indices": "启用天气指数",
+          "enable_minutely": "启用分钟天气",
+          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）",
           "jwt_developer_id": "开发者 ID",
           "jwt_project_id": "项目 ID",
           "jwt_key_id": "凭据 ID",
-          "jwt_private_key": "Ed25519 PEM 私钥（已有有效私钥可留空）",
-          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）"
-        }
+          "jwt_private_key": "Ed25519 PEM 私钥"
+        },
+        "description": "同一认证方式的已有密钥可留空，切换方式需要填写新凭据。校验成功后才保存。"
       }
     },
     "error": {
       "communication": "无法连接或校验天气接口",
       "invalid_auth": "认证信息或 API Host 无效",
-      "quota": "请求额度或限额受限"
+      "quota": "请求额度或限额受限",
+      "minutely_requires_hourly": "启用分钟天气必须先启用小时天气"
     }
   }
 }

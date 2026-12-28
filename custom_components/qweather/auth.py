@@ -70,11 +70,16 @@ class AuthProvider:
 
 def merge_auth(previous: dict, entered: dict) -> dict:
     """Blank secret inputs preserve the existing secret in the chosen mode only."""
-    merged = {**previous, **entered}
-    mode = merged.get(AUTH_TYPE) or API_KEY
+    previous_mode = previous.get(AUTH_TYPE) or API_KEY
+    mode = entered.get(AUTH_TYPE) or previous_mode
+    merged = dict(previous)
+    if previous_mode != mode:
+        for field in (API_KEY, *JWT_FIELDS):
+            merged.pop(field, None)
+    merged.update(entered)
     merged[AUTH_TYPE] = mode
     for field in SECRET_FIELDS:
-        if not entered.get(field) and previous.get(field) and (previous.get(AUTH_TYPE) or API_KEY) == mode:
+        if not entered.get(field) and previous.get(field) and previous_mode == mode:
             merged[field] = previous[field]
     if mode == JWT:
         merged.pop(API_KEY, None)
