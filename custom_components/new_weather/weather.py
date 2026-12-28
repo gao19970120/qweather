@@ -184,8 +184,14 @@ class NewWeatherBridgeEntity(WeatherEntity):
             "text": self._attr("condition_cn", ""),
             "humidity": self.humidity,
             "source": "current_observation",
+            "observation_time": observed,
             "cloud_coverage": self._attr("cloud_coverage"),
-            "windscaleday": str(self._attr("windscale", "0") or "0"),
+            "windscaleday": self._attr("windscale"),
+            "apparent_temperature": self._attr("apparent_temperature"),
+            "wind_gust": self._attr("wind_gust"),
+            "precipitation_intensity": self._attr("precipitation_intensity"),
+            "uv_index": self._attr("uv_index"),
+            "visibility": self._attr("visibility"),
         }
 
     @staticmethod

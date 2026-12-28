@@ -1,4 +1,4 @@
-console.info("%c 天气卡片 \n%c   v 3.5   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
+console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.1   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
 import { LitElement, html, css } from "https://unpkg.com/lit-element@2.4.0/lit-element.js?module";
 
 class XiaoshiWeatherPhoneEditor extends LitElement {
@@ -4742,6 +4742,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       forecastMode: { type: String },
       selectedIndexDetail: { type: Object },
       selectedWarningDetail: { type: Array },
+      selectedForecastDetail: { type: Object },
       _entityDragStartX: { type: Number }
     };
   }
@@ -5349,6 +5350,32 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         color: rgba(255, 255, 255, 0.98);
       }
 
+      .forecast-detail-trigger {
+        width: 100%;
+        border: 0;
+        border-radius: 7px;
+        padding: 0;
+        background: transparent;
+        cursor: pointer;
+        color: inherit;
+        font: inherit;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
+      }
+
+      .forecast-detail-trigger ha-icon {
+        --mdc-icon-size: 12px;
+        opacity: 0.75;
+        flex: 0 0 auto;
+      }
+
+      .forecast-detail-trigger:focus-visible {
+        outline: 1px solid var(--weather-blue);
+      }
+
       .forecast-date {
         color: rgba(255, 255, 255, 0.92);
         font-size: 11px;
@@ -5478,6 +5505,16 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         width: 100%;
         height: 100%;
         object-fit: contain;
+      }
+
+      .forecast-wind .forecast-gust {
+        display: block;
+        font-size: 10px;
+        color: var(--weather-faint);
+        line-height: 1.25;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .forecast-wind {
@@ -5844,6 +5881,41 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         line-height: 1.65;
       }
 
+      .forecast-detail-dialog {
+        width: min(440px, 94%);
+      }
+
+      .forecast-detail-grid {
+        margin-top: 14px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .forecast-detail-row {
+        padding: 9px 10px;
+        border-radius: 13px;
+        min-width: 0;
+        background: var(--weather-glass-soft);
+        border: 1px solid var(--weather-border-soft);
+      }
+
+      .forecast-detail-row span {
+        display: block;
+        font-size: 11px;
+        color: var(--weather-faint);
+      }
+
+      .forecast-detail-row strong {
+        display: block;
+        margin-top: 3px;
+        font-size: 15px;
+        font-weight: 450;
+        color: var(--weather-text);
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+
       .warning-dialog {
         width: min(520px, 94%);
         max-height: 82%;
@@ -5928,6 +6000,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     this.forecastMode = 'daily';
     this.selectedIndexDetail = null;
     this.selectedWarningDetail = null;
+    this.selectedForecastDetail = null;
     this._entityDragStartX = 0;
     this._entityTransitionDirection = 'forward';
     this._forecastTransitionDirection = 'forward';
@@ -5994,6 +6067,10 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   }
 
   _handleKeydown(e) {
+    if (e.key === 'Escape' && this.selectedForecastDetail) {
+      this.selectedForecastDetail = null;
+      return;
+    }
     if (e.key === 'Escape' && this.selectedIndexDetail) {
       this.selectedIndexDetail = null;
       return;
@@ -6038,6 +6115,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     this._entityTransitionDirection = index > this.selectedEntityIndex ? 'forward' : 'backward';
     this.selectedEntityIndex = index;
     this.selectedIndexDetail = null;
+    this.selectedForecastDetail = null;
     this._updateActiveEntity();
   }
 
@@ -6061,6 +6139,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     this._lastCurveSignature = '';
     this.forecastMode = mode;
     this.selectedIndexDetail = null;
+    this.selectedForecastDetail = null;
   }
 
   _syncSegmentIndicators() {
@@ -6083,6 +6162,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   }
 
   _handleForecastPointerDown(e) {
+    if (e.target?.closest?.('.forecast-detail-trigger')) return;
     const scroll = e.currentTarget;
     if (!scroll) return;
     this._forecastDragPointerId = e.pointerId;
@@ -6155,6 +6235,65 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _formatValue(value, suffix = '', fallback = '--') {
     if (value === undefined || value === null || value === '') return fallback;
     return `${value}${suffix}`;
+  }
+
+  _metricNumber(value) {
+    if (value === undefined || value === null || typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '')) return null;
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  _metricValue(value, unit = '', digits = 1) {
+    const number = this._metricNumber(value);
+    if (number === null) return '--';
+    return Number(number.toFixed(digits)) + unit;
+  }
+
+  _precipValue(value, unit) {
+    const number = this._metricNumber(value);
+    if (number === null || number < 0) return '--';
+    return number > 0 && number < 0.01 ? '<0.01' + unit : this._metricValue(number, unit, 2);
+  }
+
+  _isHistoricalDay(item) {
+    const date = String(item?.datetime || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const now = new Date();
+    const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0')].join('-');
+    return date < today;
+  }
+
+  _dayNightMax(day, night) {
+    const d = this._metricNumber(day);
+    const n = this._metricNumber(night);
+    if (d === null && n === null) return null;
+    if (d === null) return {value: n, label: '夜'};
+    if (n === null) return {value: d, label: '昼'};
+    return {value: Math.max(d, n), label: '最高'};
+  }
+
+  _forecastV1Summary(item, mode) {
+    if (mode === 'minutely' || (mode === 'daily' && this._isHistoricalDay(item))) {
+      return {temperature: null, probability: null, gust: null};
+    }
+    if (mode === 'daily') {
+      return {
+        temperature: this._metricNumber(item.temperature_avg),
+        probability: this._dayNightMax(item.daytime_precipitation_probability, item.nighttime_precipitation_probability),
+        gust: this._dayNightMax(item.daytime_wind_gust, item.nighttime_wind_gust)
+      };
+    }
+    const probability = item.source === 'current_observation' ? null :
+      this._metricNumber(item.probable_precipitation ?? item.precipitation_probability);
+    const gust = this._metricNumber(item.wind_gust);
+    return {
+      temperature: this._metricNumber(item.apparent_temperature),
+      probability: probability === null ? null : {value: probability, label: ''},
+      gust: gust === null ? null : {value: gust, label: ''}
+    };
   }
 
   _formatToShanghaiTime(value) {
@@ -6368,17 +6507,20 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const range = this._getTemperatureRange(data);
     const makePoints = key => data.map((item, index) => ({
       x: (cardRects[index].left - firstRect.left) + (cardRects[index].width / 2),
-      y: this._tempTop(item[key], range)
+      y: this._metricNumber(item[key]) === null ? null : this._tempTop(item[key], range)
     }));
     const draw = (points, color) => {
       if (points.length < 2) return;
       ctx.beginPath();
-      ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 0; i < points.length - 1; i++) {
-        const current = points[i];
-        const next = points[i + 1];
-        const midX = (current.x + next.x) / 2;
-        ctx.bezierCurveTo(midX, current.y, midX, next.y, next.x, next.y);
+      let prev = null;
+      for (const point of points) {
+        if (point.y === null) { prev = null; continue; }
+        if (!prev) ctx.moveTo(point.x, point.y);
+        else {
+          const midX = (prev.x + point.x) / 2;
+          ctx.bezierCurveTo(midX, prev.y, midX, point.y, point.x, point.y);
+        }
+        prev = point;
       }
       ctx.strokeStyle = color;
       ctx.lineWidth = 2.4;
@@ -6504,6 +6646,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         </div>
         ${this.selectedIndexDetail ? this._renderIndexDetailDialog(this.selectedIndexDetail) : ''}
         ${this.selectedWarningDetail ? this._renderWarningDialog(this.selectedWarningDetail) : ''}
+        ${this.selectedForecastDetail ? this._renderForecastDetail(this.selectedForecastDetail) : ''}
       </div>
     `;
   }
@@ -6524,15 +6667,16 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   }
 
   _renderMetrics(attrs) {
+    const direction = attrs.winddir || (this._metricNumber(attrs.wind_bearing) === null ? '' : this._getWindDirectionIcon(attrs.wind_bearing));
     const metrics = [
-      ['湿度', this._formatValue(attrs.humidity, '%'), 'mdi:water-percent', '#4aa7ff'],
-      ['体感', this._formatValue(attrs.apparent_temperature, '°'), 'mdi:thermometer-lines', '#ff9b54'],
-      ['露点', this._formatValue(attrs.dew_point, '°'), 'mdi:water-thermometer', '#56d5e9'],
-      ['云量', this._formatValue(attrs.cloud_coverage, '%'), 'mdi:cloud-outline', '#a3b5c8'],
-      ['风速', `${attrs.winddir || this._getWindDirectionIcon(attrs.wind_bearing || 0)} ${this._formatValue(attrs.wind_speed, 'km/h')}`, 'mdi:weather-windy', '#8fd0ff'],
-      ['风级', this._formatValue(attrs.windscale, '级'), 'mdi:windsock', '#9ab7ff'],
-      ['气压', this._formatValue(attrs.pressure, 'hPa'), 'mdi:gauge', '#8ec5ff'],
-      ['能见度', this._formatValue(attrs.visibility, 'km'), 'mdi:eye-outline', '#68d3c4']
+      ['湿度 / 露点', `${this._metricValue(attrs.humidity, '%', 0)} · ${this._metricValue(attrs.dew_point, '°')}`, 'mdi:water-percent', '#4aa7ff'],
+      ['体感', this._metricValue(attrs.apparent_temperature, '°'), 'mdi:thermometer-lines', '#ff9b54'],
+      ['云量 / 紫外线', `${this._metricValue(attrs.cloud_coverage, '%', 0)} · ${this._metricValue(attrs.uv_index, '')}`, 'mdi:weather-partly-cloudy', '#a3b5c8'],
+      ['降水强度', this._precipValue(attrs.precipitation_intensity, 'mm/h'), 'mdi:weather-pouring', '#56d5e9'],
+      [`${direction ? direction + ' · ' : ''}风速 / 风级`, `${this._metricValue(attrs.wind_speed, attrs.wind_speed_unit || 'km/h')} · ${this._metricValue(attrs.windscale, '级', 0)}`, 'mdi:weather-windy', '#8fd0ff'],
+      ['阵风', this._metricValue(attrs.wind_gust, 'km/h'), 'mdi:windsock', '#9ab7ff'],
+      ['气压', this._metricValue(attrs.pressure, 'hPa', 0), 'mdi:gauge', '#8ec5ff'],
+      ['能见度', this._metricValue(attrs.visibility, 'km'), 'mdi:eye-outline', '#68d3c4']
     ];
     return html`
       <div class="metrics">
@@ -6575,32 +6719,106 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _renderForecastItem(item, range, mode) {
     const high = item.native_temperature;
     const low = mode === 'daily' ? item.native_temp_low : null;
-    const rain = parseFloat(item.native_precipitation) || 0;
+    const rain = this._metricNumber(item.native_precipitation);
     const rainHeight = this._getRainHeightPercent(rain, mode);
     const text = item.text || item.condition || '';
-    const windScale = item.windscaleday || item.windscale || '';
-    const wind = `${this._getWindDirectionIcon(item.wind_bearing || 0)}${windScale ? ` ${windScale}级` : ''}`;
+    const windScale = item.windscaleday ?? item.windscale;
+    const bearing = this._metricNumber(item.wind_bearing);
+    const wind = `${bearing === null ? '' : this._getWindDirectionIcon(bearing)}${this._metricNumber(windScale) !== null ? ` ${windScale}级` : ''}`.trim();
+    const extra = this._forecastV1Summary(item, mode);
+    const tempCaption = extra.temperature === null ? '' : `${mode === 'daily' ? '均温' : '体感'}${this._metricValue(extra.temperature, '°')}`;
+    const probability = extra.probability;
+    const rainText = this._precipValue(rain, 'mm');
+    const probabilityText = probability ? `${probability.label === '最高' ? '' : probability.label}${this._metricValue(probability.value, '%', 0)}` : '';
+    const gustCaption = extra.gust ? `${extra.gust.label === '最高' ? '最大' : extra.gust.label}阵风 ${this._metricValue(extra.gust.value, 'km/h')}` : '';
+    const openDetail = mode !== 'minutely';
+    const forecastTime = this._formatForecastTime(item.datetime, mode);
 
     return html`
       <div class="forecast-card glass ${this._isCurrentForecastItem(item.datetime, mode) ? 'current-day' : ''}">
-        <div class="forecast-time">${this._formatForecastTime(item.datetime, mode)}</div>
-        <div class="forecast-date">${this._formatForecastDate(item.datetime, mode)}</div>
+        <div class="forecast-time">${openDetail ? html`
+          <button class="forecast-detail-trigger" title="点击查看详细天气" aria-label="${forecastTime}详细天气"
+            @click=${() => this._openForecastDetail(item, mode)}>
+            ${forecastTime}<ha-icon icon="mdi:information-outline"></ha-icon>
+          </button>` : forecastTime}
+        </div>
+        <div class="forecast-date">${this._formatForecastDate(item.datetime, mode)}${tempCaption ? ` · ${tempCaption}` : ''}</div>
         <div class="temp-zone">
-          ${rain > 0 ? html`<div class="rain-fill" style="height: ${rainHeight}%;"></div>` : ''}
-          <div class="temp-dot ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}" style="top: ${this._tempTop(high, range)}px;">
+          ${rain !== null && rain > 0 ? html`<div class="rain-fill" style="height: ${rainHeight}%;"></div>` : ''}
+          ${this._metricNumber(high) !== null ? html`<div class="temp-dot ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}" style="top: ${this._tempTop(high, range)}px;">
             <span class="temp-label ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}">${this._formatTemp(high)}°</span>
-          </div>
-          ${mode === 'daily' ? html`
+          </div>` : ''}
+          ${mode === 'daily' && this._metricNumber(low) !== null ? html`
             <div class="temp-dot low" style="top: ${this._tempTop(low, range)}px;">
               <span class="temp-label low">${this._formatTemp(low)}°</span>
             </div>
           ` : ''}
         </div>
-        <div class="rain-label">${rain > 0 ? `${rain}mm` : '无雨'}</div>
+        <div class="rain-label" title="${probability ? `降水量 · ${probability.label}降水概率` : '降水量'}">${rainText}${probabilityText ? ` · ${probabilityText}` : ''}</div>
         <div class="forecast-icon">
           <img src="${this._getWeatherIcon(text)}" alt="${text}">
         </div>
-        <div class="forecast-wind">${wind || text}</div>
+        <div class="forecast-wind">${wind || text}${gustCaption ? html`<span class="forecast-gust" title="${gustCaption}">${gustCaption}</span>` : ''}</div>
+      </div>
+    `;
+  }
+
+  _openForecastDetail(item, mode) {
+    this.selectedIndexDetail = null;
+    this.selectedWarningDetail = null;
+    this.selectedForecastDetail = {item, mode};
+  }
+
+  _forecastDetailRows(item, mode) {
+    if (mode === 'daily') {
+      const historical = this._isHistoricalDay(item);
+      const rows = [
+        ['最高气温', item.native_temperature, '°'], ['最低气温', item.native_temp_low, '°'],
+        ['降水量', item.native_precipitation, 'mm']
+      ];
+      if (!historical) rows.push(
+        ['日均温度', item.temperature_avg, '°'], ['最高紫外线指数', item.uv_index, ''],
+        ['白天降水概率', item.daytime_precipitation_probability, '%'],
+        ['夜间降水概率', item.nighttime_precipitation_probability, '%'],
+        ['白天最大阵风', item.daytime_wind_gust, 'km/h'],
+        ['夜间最大阵风', item.nighttime_wind_gust, 'km/h']
+      );
+      return rows;
+    }
+    const observed = item.source === 'current_observation';
+    return [
+      ['气温', item.native_temperature, '°'], ['体感温度', item.apparent_temperature, '°'],
+      ['湿度', item.humidity, '%'], ['风速', item.native_wind_speed, 'km/h'],
+      ['阵风', item.wind_gust, 'km/h'], ['降水强度', item.precipitation_intensity, 'mm/h'],
+      ['紫外线指数', item.uv_index, ''], ['能见度', item.visibility, 'km'],
+      ...(!observed ? [['小时降水量', item.native_precipitation, 'mm'],
+          ['降水概率', item.probable_precipitation ?? item.precipitation_probability, '%']] : [])
+    ];
+  }
+
+  _renderForecastDetail({item, mode}) {
+    const historical = mode === 'daily' && this._isHistoricalDay(item);
+    const observed = mode === 'hourly' && item.source === 'current_observation';
+    const source = historical ? '历史天气' : observed ? '当前小时实况' : mode === 'daily' ? '每日预报' : '逐小时预报';
+    const rows = this._forecastDetailRows(item, mode);
+    return html`
+      <div class="detail-overlay" @click=${() => this.selectedForecastDetail = null}>
+        <div class="detail-dialog forecast-detail-dialog glass" role="dialog" aria-label="${source}" @click=${e => e.stopPropagation()}>
+          <div class="detail-head">
+            <div>
+              <div class="detail-title">${source}</div>
+              <div class="detail-meta">
+                <span class="detail-chip glass">${item.datetime || '--'}</span>
+                <span class="detail-chip glass">${item.text || item.condition || '--'}</span>
+                ${observed && item.observation_time ? html`<span class="detail-chip glass">观测 ${this._formatToShanghaiTime(item.observation_time)}</span>` : ''}
+              </div>
+            </div>
+            <button class="icon-button" aria-label="关闭" @click=${() => this.selectedForecastDetail = null}><ha-icon icon="mdi:close"></ha-icon></button>
+          </div>
+          <div class="forecast-detail-grid">
+            ${rows.map(([label,value,unit]) => html`<div class="forecast-detail-row"><span>${label}</span><strong>${(unit === 'mm' || unit === 'mm/h') ? this._precipValue(value,unit) : this._metricValue(value,unit)}</strong></div>`)}
+          </div>
+        </div>
       </div>
     `;
   }
