@@ -226,3 +226,24 @@ test('hourly draws solid air and dashed feels-like, breaks gaps, and redraws whe
   rows[0].apparent_temperature=2;
   i._drawForecastCurves();assert.equal(strokes.length,4);
 });
+
+test('tablet temperatures retain API hundredths, zero and missing without padding or rounding other metrics', () => {
+  const i=card();
+  assert.equal(i._formatTemp(9.23),'9.23');
+  assert.equal(i._formatTemp(-3.47),'-3.47');
+  assert.equal(i._formatTemp(0),'0');
+  assert.equal(i._formatTemp(null),'--');
+  assert.equal(i._metricValue(-3.47,'°'),'-3.47°');
+  assert.equal(i._metricValue(3.3,'°'),'3.3°');
+  assert.equal(i._metricValue(9.23,'km/h'),'9.2km/h');
+  assert.match(i._renderMetrics({apparent_temperature:-3.47,dew_point:0.01}),/-3.47°/);
+  const h={datetime:todayString()+' 15:00',native_temperature:9.23,apparent_temperature:-3.47};
+  const detail=i._renderForecastDetail({mode:'hourly',item:h});
+  assert.match(detail,/9.23°/);
+  assert.match(detail,/-3.47°/);
+  const chart=i._renderForecastItem(h,i._getTemperatureRange([h],'hourly'),'hourly');
+  assert.match(chart,/9.23°/);
+  assert.match(chart,/-3.47°/);
+  const d={datetime:todayString(1),native_temperature:10.95,native_temp_low:-3.74,temperature_avg:3.66};
+  assert.match(i._renderForecastDetail({mode:'daily',item:d}),/3.66°/);
+});

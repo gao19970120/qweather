@@ -27,6 +27,7 @@ from .auth import AuthProvider, normalize_host, InvalidHostError
 from . import api_errors
 from . import weather_v1, warning_v1
 from .weather_v1 import optional_float, optional_int
+from .temperature_precision import ExactTemperatureMixin
 from math import gcd
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.core import callback
@@ -34,6 +35,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.weather import (
     ATTR_FORECAST_CONDITION,
     ATTR_FORECAST_NATIVE_PRECIPITATION,
+    ATTR_FORECAST_NATIVE_APPARENT_TEMP,
     ATTR_FORECAST_NATIVE_TEMP,
     ATTR_FORECAST_NATIVE_TEMP_LOW,
     ATTR_FORECAST_NATIVE_WIND_SPEED,
@@ -312,7 +314,7 @@ class NoCityWeather(WeatherEntity):
         """Update the entity - no-op for this entity."""
         pass
 
-class HeFengWeather(WeatherEntity):
+class HeFengWeather(ExactTemperatureMixin, WeatherEntity):
     """Representation of a weather condition."""
     def __init__(self, data, unique_id, name):
         """Initialize the  weather."""
@@ -404,6 +406,14 @@ class HeFengWeather(WeatherEntity):
         """Return the temperature."""
         return self._native_temperature
     @property
+    def native_apparent_temperature(self):
+        return self._feelslike
+
+    @property
+    def native_dew_point(self):
+        return self._dew
+
+    @property
     def humidity(self):
         """Return the humidity."""
         return self._humidity
@@ -464,6 +474,7 @@ class HeFengWeather(WeatherEntity):
             forecast_dict = {
                 ATTR_FORECAST_TIME: forecast.datetime,
                 ATTR_FORECAST_NATIVE_TEMP: forecast.native_temperature,
+                ATTR_FORECAST_NATIVE_APPARENT_TEMP: forecast.apparent_temperature,
                 ATTR_FORECAST_CONDITION: forecast.condition,
                 ATTR_FORECAST_NATIVE_PRECIPITATION: forecast.native_precipitation,
                 ATTR_FORECAST_NATIVE_WIND_SPEED: forecast.native_wind_speed,
@@ -515,14 +526,12 @@ class HeFengWeather(WeatherEntity):
                 "windscale": self._windscale,
                 "cloud_coverage": self._cloud,
                 "visibility": self._vis,
-                "dew_point": self._dew,
                 "wind_gust": self._data._current.get("windGust"),
                 "precipitation_intensity": self._data._current.get("precipIntensity"),
                 "uv_index": self._data._current.get("uvIndex"),
                 "previous_hour_weather": self._data._recent_observations.previous_hour(self._data._location, dt_util.now()),
                 "weather_observation_time": self._data._update_time,
                 "data_attributions": self._data._data_attributions,
-                "apparent_temperature": self._feelslike,
                 ATTR_UPDATE_TIME: self._updatetime,
                 ATTR_MINUTELY_SUMMARY: self._minutely_summary,
                 "aqis": self._aqi.get("aqi") if isinstance(self._aqi, dict) else None,
@@ -615,7 +624,7 @@ class Forecast:
 @dataclass
 class HourlyForecast:
     datetime: str
-    native_temperature: int = None
+    native_temperature: float = None
     condition: str = None
     text: str = None
     wind_bearing: int = None

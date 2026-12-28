@@ -25,7 +25,7 @@ class BridgeTest(unittest.TestCase):
             "ATTR_FORECAST_NATIVE_PRESSURE":"native_pressure"
         }.items():namespace[name]=key
         exec(compile(ast.fix_missing_locations(ast.Module(body=[base],type_ignores=[])),str(ROOT/"weather.py"),"exec"),namespace)
-        self.entity=namespace["Fixture"](); self.entity.native_temperature=5
+        self.entity=namespace["Fixture"](); self.entity.native_temperature=5.23; self.entity.native_apparent_temperature=0
         self.entity.condition="sunny";self.entity.native_wind_speed=10;self.entity.wind_bearing=0
         self.entity.native_pressure=1014;self.entity.humidity=45
         self.entity._previous_hourly_forecast=[]
@@ -39,6 +39,7 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(s["observation_time"],self.attrs["weather_observation_time"])
         self.assertEqual(s["wind_gust"],18)
         self.assertEqual(s["apparent_temperature"],0)
+        self.assertEqual(s["native_temperature"],5.23)
         self.assertEqual(s["precipitation_intensity"],0)
         self.assertEqual(s["uv_index"],0)
         self.assertIsNone(s["windscaleday"])

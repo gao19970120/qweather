@@ -32,6 +32,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .const import ATTR_HOURLY_FORECAST, CONF_SOURCE_ENTITY, DOMAIN
+from ..qweather.temperature_precision import ExactTemperatureMixin, exact_temperature
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     async_add_entities([entity], True)
 
 
-class NewWeatherBridgeEntity(WeatherEntity):
+class NewWeatherBridgeEntity(ExactTemperatureMixin, WeatherEntity):
     """Mirror a source weather entity and enhance its hourly forecast."""
 
     _attr_native_precipitation_unit = UnitOfLength.MILLIMETERS
@@ -110,9 +111,26 @@ class NewWeatherBridgeEntity(WeatherEntity):
     def condition(self):
         return self._source_state.state if self._source_state else None
 
+    def _source_temperature(self, key):
+        """Prefer the original QWeather value; legacy sources may have only display values."""
+        raw = self._attr("native_" + key)
+        if raw is not None:
+            unit = self._attr("native_temperature_unit") or UnitOfTemperature.CELSIUS
+            return exact_temperature(raw, unit, UnitOfTemperature.CELSIUS)
+        return exact_temperature(self._attr(key), self._attr("temperature_unit") or UnitOfTemperature.CELSIUS,
+                                 UnitOfTemperature.CELSIUS)
+
     @property
     def native_temperature(self):
-        return self._attr("temperature")
+        return self._source_temperature("temperature")
+
+    @property
+    def native_apparent_temperature(self):
+        return self._source_temperature("apparent_temperature")
+
+    @property
+    def native_dew_point(self):
+        return self._source_temperature("dew_point")
 
     @property
     def humidity(self):
@@ -132,7 +150,7 @@ class NewWeatherBridgeEntity(WeatherEntity):
 
     @property
     def extra_state_attributes(self):
-        return self._extra_attrs
+        return self._exact_temperature_attributes(dict(self._extra_attrs))
 
     def _attr(self, key: str, default=None):
         if not self._source_state:
@@ -187,7 +205,7 @@ class NewWeatherBridgeEntity(WeatherEntity):
             "observation_time": observed,
             "cloud_coverage": self._attr("cloud_coverage"),
             "windscaleday": self._attr("windscale"),
-            "apparent_temperature": self._attr("apparent_temperature"),
+            "apparent_temperature": self.native_apparent_temperature,
             "wind_gust": self._attr("wind_gust"),
             "precipitation_intensity": self._attr("precipitation_intensity"),
             "uv_index": self._attr("uv_index"),

@@ -1,4 +1,4 @@
-console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.6   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
+console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.7   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
 import { LitElement, html, css } from "https://unpkg.com/lit-element@2.4.0/lit-element.js?module";
 
 class XiaoshiWeatherPhoneEditor extends LitElement {
@@ -6528,6 +6528,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _metricValue(value, unit = '', digits = 1) {
     const number = this._metricNumber(value);
     if (number === null) return '--';
+    if (unit === '°') return String(number) + unit;
     return Number(number.toFixed(digits)) + unit;
   }
 
@@ -6596,8 +6597,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   }
 
   _formatTemp(value) {
-    const formatted = this._formatTemperature(value);
-    return formatted === undefined || formatted === null || formatted === '' ? '--' : formatted;
+    const number = this._metricNumber(value);
+    return number === null ? '--' : String(number);
   }
 
   _getRelativeTime(updateTime) {
@@ -10082,6 +10083,7 @@ class QWeatherGlanceCard extends LitElement {
       sections: {
         header: {
           animated_icons: this.config.animated_icon !== false,
+          round_temperatures: false,
           rows: [
             { alignment: 'center', font_size: '1.2rem', segments: [{ type: 'text', text: this._getDisplayCondition() }] },
             { alignment: 'center', font_size: '2rem', segments: [{ type: 'weather', attribute: 'temperature' }] }
