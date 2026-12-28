@@ -22,4 +22,4 @@
 ## 其他审计与后续
 - 恢复分钟降水独立调度，普通间隔仍 30 分钟（已有配置优先）。避免并发更新，逐接口限额/失败退避和响应校验后续继续完善。测试设备 tracker 位置切换、重启、夜间暂停、重复配置、时区。
 - 保留 qweather/new_weather domain、unique_id、服务与配套前端。先在测试环境验证配置 UI、实际 API 样例、卡片及 HA 重载，确认后才备份和更新 173；两套集成一起版本化。此分支为 beta，不是可直接无验证安装的发行版。GitHub main 尚未改；使用 HACS 前需明确选择独立分支/发行版本。
-- Windows 离线运行 python -m pytest tests/test_independent_v1.py -q 和 python -m compileall -q custom_components。未使用真实凭据调用 API，未加载 Home Assistant，未重启 173。此阶段只证明独立函数和源码语法，不证明真实服务或实体运行。
+- Windows 离线运行 python -m pytest tests/test_independent_v1.py -q 和 python -m compileall -q custom_components。离线验证：14 项及 10 个子用例通过（包括实际 WeatherData 的模拟 HTTP 主流程、认证校验、历史去重）；随后使用现有 API Key 对官方公开示例坐标执行三次只读 v1 请求，current、daily、hourly 均 HTTP 200 且转换成功，逐日返回 10 条（2026-12-28 至 2027-01-06）、逐小时 24 条。未打印现用 Host 或凭据。JWT 签名已离线验证，真实 JWT 凭据待用户创建；未加载 Home Assistant、未重启或改动 173。
