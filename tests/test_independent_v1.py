@@ -23,6 +23,7 @@ def load(name):
 auth = load("auth")
 v1 = load("weather_v1")
 api_errors = load("api_errors")
+warning_v1 = load("warning_v1")
 
 def decode(data):
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
@@ -207,6 +208,8 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         old = {"code":"200", "weatherDaily":{"tempMax":9,"tempMin":1,"sunrise":"07:00","sunset":"17:00","humidity":57,"precip":1,"pressure":1012},
                "weatherHourly":[{"icon":"100","text":"晴","wind360":45,"windDir":"东北","windScale":2,"windSpeed":4}]}
         calls=[]
+        alert_body=[{"metadata":{"zeroResult":True}}]
+        events=[]
         failures=set()
         http_failures={}
         clock=[fixed]
@@ -233,6 +236,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                 if path in http_failures:
                     return Response(*http_failures[path])
                 if path in failures: return Response({"bad":True})
+                if "/weatheralert/" in path: return Response(alert_body[0])
                 if "/current/" in path: return Response(current)
                 if "/daily/" in path: return Response({"days":[day()]})
                 if "/hourly/" in path: return Response({"hours":[hour]})
@@ -245,20 +249,22 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         const=load("const")
         condition=load("condition")
         ns={**vars(const),**vars(condition),"__name__":__name__,"asyncio":asyncio,"aiohttp":fake,"datetime":TestDateTime,"timedelta":timedelta,"dataclass":dataclass,
-            "dt_util":SimpleNamespace(now=lambda:fixed,as_local=lambda dt:dt.astimezone(tz)),
-            "weather_v1":v1,"api_errors":api_errors,"optional_float":v1.optional_float,"optional_int":v1.optional_int,"_LOGGER":logging.getLogger("test-qw")}
+            "dt_util":SimpleNamespace(now=lambda:clock[0],as_local=lambda dt:dt.astimezone(tz)),
+            "weather_v1":v1,"warning_v1":warning_v1,"api_errors":api_errors,"optional_float":v1.optional_float,"optional_int":v1.optional_int,"_LOGGER":logging.getLogger("test-qw")}
         tree=ast.parse((ROOT/"weather.py").read_text(encoding="utf8"))
         names={"Forecast","HourlyForecast","WarningData","MinutelyForecast","WeatherData"}
         module=ast.Module(body=[node for node in tree.body if isinstance(node,ast.ClassDef) and node.name in names],type_ignores=[])
         exec(compile(module,str(ROOT/"weather.py"),"exec"),ns)
-        config={"request_auth":auth.AuthProvider({"api_key":"synthetic"}),"enable_hourly":True,"enable_yesterday":True,"enable_minutely":True,"minutely_update_interval_minutes":15}
-        obj=ns["WeatherData"](None,"fixture","test","example.re.qweatherapi.com",config,None,"116.41,39.92",0,update_interval_minutes=30)
+        config={"request_auth":auth.AuthProvider({"api_key":"synthetic"}),"enable_hourly":True,"enable_yesterday":True,"enable_minutely":True,"minutely_update_interval_minutes":15,"enable_warning":True,"warning_refresh_interval_minutes":10}
+        obj=ns["WeatherData"](SimpleNamespace(bus=SimpleNamespace(async_fire=lambda event,data: events.append((event,data)))),"fixture","test","example.re.qweatherapi.com",config,None,"116.41,39.92",0,update_interval_minutes=30)
         await obj.async_update(fixed,force_update=True)
         self.assertEqual(obj._native_temperature,5.5)
         self.assertEqual(obj._daily_forecast[-1].datetime,"2027-01-01")
         self.assertEqual(obj._daily_forecast[0].datetime,"2026-12-31")
         self.assertEqual(obj._hourly_forecast[0].apparent_temperature,1.5)
         self.assertEqual(obj._minutely_interval,15)
+        self.assertEqual(obj._warning_interval,10)
+        self.assertEqual(obj.warning_attributes()["warning_status"],"clear")
         self.assertEqual(sum("/historical/" in path for path,_,_ in calls),1)
         self.assertTrue(all(headers.get("X-QW-Api-Key")=="synthetic" and kwargs.get("allow_redirects") is False for _,headers,kwargs in calls))
         failures.add(urlsplit(obj.now_url).path)
@@ -266,9 +272,9 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(obj._native_temperature,5.5)
         self.assertEqual(sum("/historical/" in path for path,_,_ in calls),1)
         self.assertEqual(obj._retry_state.snapshot()["_current"]["category"], "invalid_response")
-        count=sum("/current/" in path for path,_,_ in calls)
+        count=sum(path.startswith("/weather/v1/current/") for path,_,_ in calls)
         await obj.async_update(fixed,force_update=True)
-        self.assertEqual(sum("/current/" in path for path,_,_ in calls),count)
+        self.assertEqual(sum(path.startswith("/weather/v1/current/") for path,_,_ in calls),count)
         # After backoff, a 403 Invalid Host locks all routes. Even force
         # overrides must not retry until the backoff expires.
         failures.clear()
@@ -287,6 +293,32 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(obj._retry_state.snapshot(),{})
         self.assertEqual(obj._native_temperature,5.5)
         self.assertEqual(sum("/historical/" in path for path,_,_ in calls),1)
+        from test_warning_v1 import warning, payload
+        # At +10 minutes only the independently configured warning is due.
+        alert=warning("a",expiry=(clock[0]+timedelta(hours=3)).isoformat())
+        alert_body[0]=payload(alert)
+        clock[0]+=timedelta(minutes=10)
+        calls.clear()
+        await obj.async_update(clock[0])
+        self.assertEqual([p for p,_,_ in calls],[urlsplit(obj.warning_url).path])
+        self.assertEqual(obj.warning_attributes()["warning_count"],1)
+        self.assertEqual(events[-1][0],"qweather_warning")
+        self.assertEqual(events[-1][1]["action"],"alert")
+        # Failure retains last known state but does not present it as current.
+        alert_body[0]={"alerts":[{}]}
+        clock[0]+=timedelta(minutes=10)
+        await obj.async_update(clock[0])
+        self.assertEqual(obj.warning_attributes()["warning_status"],"stale")
+        self.assertIsNone(obj.warning_attributes()["warning_count"])
+        self.assertEqual(obj.warning_attributes()["warning"][0]["id"],"a")
+        alert_body[0]=payload(warning("c","cancel",["a"],expiry=alert["expireTime"]))
+        clock[0]+=timedelta(minutes=2)
+        await obj.async_update(clock[0])
+        self.assertEqual(obj.warning_attributes()["warning_status"],"clear")
+        self.assertEqual(events[-1][1]["action"],"cancel")
+        count=len(events)
+        await obj.async_update(clock[0],force_update=True)
+        self.assertEqual(len(events),count)
 
 
 if __name__ == "__main__":

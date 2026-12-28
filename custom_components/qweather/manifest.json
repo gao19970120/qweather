@@ -10,7 +10,7 @@
     "requests",
     "beautifulsoup4"
   ],
-  "version": "7.0.0-beta.3",
+  "version": "7.0.0-beta.4",
   "after_dependencies": [
     "mobile_app"
   ],

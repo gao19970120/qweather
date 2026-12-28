@@ -25,7 +25,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from .auth import AuthProvider, normalize_host, InvalidHostError
 from . import api_errors
-from . import weather_v1
+from . import weather_v1, warning_v1
 from .weather_v1 import optional_float, optional_int
 from math import gcd
 from homeassistant.exceptions import ConfigEntryError
@@ -207,6 +207,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     config = {}
     config["request_auth"] = auth
     config["minutely_update_interval_minutes"] = int(credentials.get("minutely_update_interval_minutes", update_interval_minutes))
+    config["warning_refresh_interval_minutes"] = int(credentials.get("warning_refresh_interval_minutes", 0))
     
     # 添加API功能开关配置 - 优先从data读取，如果没有则从options读取
     config[CONF_ENABLE_HOURLY] = config_entry.data.get(CONF_ENABLE_HOURLY, config_entry.options.get(CONF_ENABLE_HOURLY, False))
@@ -245,6 +246,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     
     # 注册定时更新并保存回调对象，以便卸载时取消
     period = gcd(data._update_interval_minutes, data._minutely_interval) if data._enable_minutely else data._update_interval_minutes
+    if data._enable_warning:
+        period = gcd(period, data._warning_interval)
     update_listener = async_track_time_interval(hass, custom_update, timedelta(minutes=period))
     _LOGGER.info('[%s]刷新间隔时间: %s 分钟，夜间不更新: %s', name, update_interval_minutes, no_update_at_night)
     
@@ -498,12 +501,12 @@ class HeFengWeather(WeatherEntity):
     def state_attributes(self):
         attributes = super().state_attributes
         attributes["api_errors"] = self._data._retry_state.snapshot()
+        attributes.update(self._data.warning_attributes())
         if self._condition is not None:
             # 转换数据类实例为字典 实体属性
             daily_forecast = [asdict(item) for item in self._daily_forecast] if self._daily_forecast else []
             hourly_forecast = [asdict(item) for item in self._hourly_forecast] if self._hourly_forecast else []
             minutely_forecast = [asdict(item) for item in self._minutely_forecast] if self._minutely_forecast else []
-            weather_warning = [asdict(item) for item in self._weather_warning] if self._weather_warning else []
 
             attributes.update({
                 ATTR_CONDITION_CN: self._condition_cn,
@@ -532,7 +535,6 @@ class HeFengWeather(WeatherEntity):
                     "sunrise": self._sun_data.get("sunrise", ""),
                     "sunset": self._sun_data.get("sunset", "")
                 },
-                "warning": weather_warning,
             })
 
         return attributes
@@ -632,19 +634,6 @@ class HourlyForecast:
     visibility: float = None
 
 @dataclass
-class WarningData:
-    pubTime: str
-    startTime: str
-    endTime: str
-    sender: str
-    title: str
-    text: str
-    severity: str
-    severityColor: str
-    level: str
-    typeName: str
-
-@dataclass
 class MinutelyForecast:
     datetime: str
     native_temperature: float = None
@@ -707,6 +696,10 @@ class WeatherData(object):
         self._current_updated_this_cycle = False
         self._update_interval_minutes = max(1, update_interval_minutes)
         self._minutely_interval = max(1, int(config.get("minutely_update_interval_minutes", update_interval_minutes)))
+        self._warning_interval = max(1, int(config.get("warning_refresh_interval_minutes", 0)) or self._update_interval_minutes)
+        self._warning_snapshot = warning_v1.WarningSnapshot()
+        self._warning_failed = False
+        self._updatetime_warning = 0
         self._update_lock = asyncio.Lock()
         self._recent_observations = weather_v1.RecentObservations()
         self._sun_data = {} 
@@ -731,7 +724,6 @@ class WeatherData(object):
         self._updatetime_daily = 0 
         self._updatetime_air = 0 
         self._updatetime_hourly = 0 
-        self._updatetime_warning = 0
         self._updatetime_indices = 0
         self._updatetime_yesterday = 0
         self._updatetime_minutely = 0
@@ -750,7 +742,13 @@ class WeatherData(object):
         self.geo_url = f"https://{self._host}/geo/v2/city/lookup?location={self._location}&lang=zh"
         self.now_url, self.daily_url, self.hourly_url = weather_v1.forecast_urls(self._host, self._location)
         self.air_url = f"https://{self._host}/airquality/v1/current/{self._location.split(',')[1].strip()}/{self._location.split(',')[0].strip()}?lang=zh"
-        self.warning_url = f"https://{self._host}/weatheralert/v1/current/{self._location.split(',')[1].strip()}/{self._location.split(',')[0].strip()}?lang=zh"
+        lon, lat = (float(v.strip()) for v in self._location.split(","))
+        warning_location = f"{lat:.2f}/{lon:.2f}"
+        if self._warning_snapshot.set_location(warning_location):
+            self._updatetime_warning = 0
+            self._warning_failed = False
+            self._warning_data = []
+        self.warning_url = f"https://{self._host}/weatheralert/v1/current/{warning_location}?lang=zh&localTime=true"
         self.indices_url = f"https://{self._host}/v7/indices/1d?type=0&location={self._location}&lang=zh"
         self.yesterday_url = None  # 将在获取到LocationID后动态设置
         self.minutely_url = f"https://{self._host}/v7/minutely/5m?location={self._location}&lang=zh"
@@ -822,75 +820,10 @@ class WeatherData(object):
             _LOGGER.error(f"空气质量数据格式转换失败: {str(e)}")
             return None
 
-    def _convert_new_warning_format_to_old(self, new_data):
-        """将新的预警API格式转换为旧格式"""
-        # 首先检查输入数据是否有效
-        if not new_data or not isinstance(new_data, dict):
-            _LOGGER.debug("预警数据为空或格式不正确")
-            return None
-        
-        try:
-            # 检查是否有无预警结果
-            if new_data.get('metadata', {}).get('zeroResult', False):
-                _LOGGER.debug("当前区域无预警信息")
-                return None
-            
-            # 获取预警列表
-            alerts = new_data.get('alerts', [])
-            if not alerts:
-                _LOGGER.debug("预警列表为空")
-                return None
-            
-            # 颜色代码到中文级别的映射
-            color_level_mapping = {
-                "white": "白色",
-                "gray": "灰色", 
-                "green": "绿色",
-                "blue": "蓝色",
-                "yellow": "黄色",
-                "amber": "琥珀色",
-                "orange": "橙色",
-                "red": "红色",
-                "purple": "紫色",
-                "black": "黑色"
-            }
-            
-            # 转换为旧格式
-            old_format_list = []
-            for alert in alerts:
-                # 获取颜色代码并转换为中文级别
-                color_code = ""
-                level_cn = ""
-                if isinstance(alert.get("color"), dict):
-                    color_code = alert.get("color", {}).get("code", "")
-                    level_cn = color_level_mapping.get(color_code, "")
-                
-                old_format_warning = {
-                    "id": alert.get("id", ""),
-                    "sender": alert.get("senderName", ""),
-                    "pubTime": alert.get("issuedTime", ""),
-                    "title": alert.get("headline", ""),
-                    "startTime": alert.get("effectiveTime", ""),
-                    "endTime": alert.get("expireTime", ""),
-                    "status": "active",  # 新API中没有status字段，默认为active
-                    "level": level_cn,  # 使用转换后的中文级别
-                    "severity": alert.get("severity", ""),
-                    "severityColor": color_code,
-                    "type": alert.get("eventType", {}).get("code", "") if isinstance(alert.get("eventType"), dict) else "",
-                    "typeName": alert.get("eventType", {}).get("name", "") if isinstance(alert.get("eventType"), dict) else "",
-                    "urgency": "",
-                    "certainty": "",
-                    "text": alert.get("description", ""),
-                    "related": ""
-                }
-                old_format_list.append(old_format_warning)
-            
-            # 返回包含warning字段的字典，保持与旧API结构一致
-            return {"warning": old_format_list}
-            
-        except Exception as e:
-            _LOGGER.error(f"预警数据格式转换失败: {str(e)}")
-            return None
+    def warning_attributes(self):
+        return self._warning_snapshot.attributes(
+            int(dt_util.now().timestamp()), self._warning_interval,
+            self._enable_warning, self._warning_failed)
 
     def validate_location(location):
         if not isinstance(location, str):
@@ -933,6 +866,8 @@ class WeatherData(object):
             
     def _record_api_failure(self, route, failure, now, retry_after=None):
         record = self._retry_state.fail(route, failure, now, retry_after)
+        if route == "_warning_data":
+            self._warning_failed = True
         if route == "_current":
             self._responsecode = str(failure.status) if failure.status is not None else failure.category
         _LOGGER.warning("QWeather API %s: %s (status=%s); retry after %s seconds",
@@ -1019,7 +954,7 @@ class WeatherData(object):
         
         # 统一管理更新间隔，使用用户配置的更新间隔
         min_intervals = {
-            'warning': self._update_interval_minutes * 60,
+            'warning': self._warning_interval * 60,
             'now': self._update_interval_minutes * 60,
             'daily': self._update_interval_minutes * 60,
             'air': self._update_interval_minutes * 60,
@@ -1040,9 +975,11 @@ class WeatherData(object):
         
         async def fetch_data(url, update_attr, data_attr, min_interval, json_key=None, force_update=False):
             # A manual refresh bypasses the normal interval, not a server/error backoff.
-            if not self._retry_state.allowed(data_attr, current_time):
-                return False
             last_update = getattr(self, update_attr, 0) or 0
+            if not self._retry_state.allowed(data_attr, current_time):
+                if data_attr == "_warning_data" and current_time - last_update >= min_interval:
+                    self._warning_failed = True
+                return False
             # 检查是否需要更新，如果是强制更新则跳过时间间隔检查
             
             if not force_update and current_time - last_update < min_interval:
@@ -1081,13 +1018,17 @@ class WeatherData(object):
                     elif url == self.hourly_url:
                         json_data = {"hourly": weather_v1.hourly(json_data)}
                     
-                    # 处理预警API的无数据情况
-                    if url == self.warning_url and isinstance(json_data.get("metadata"), dict) and json_data["metadata"].get("zeroResult") is True:
-                        setattr(self, data_attr, None)
-                        setattr(self, update_attr, current_time)
-                        self._retry_state.success(data_attr, current_time)
-                        _LOGGER.debug("Weather API updated: %s", data_attr)
-                        return True
+                    # A valid v1 warning snapshot includes explicit empty and cancel responses.
+                    if url == self.warning_url:
+                        changes = self._warning_snapshot.accept(json_data, current_time)
+                        self._warning_failed = False
+                        for warning in changes:
+                            self.hass.bus.async_fire("qweather_warning", {
+                                "source_unique_id": self._unique_id,
+                                "source_name": self._name,
+                                "action": warning["messageType"],
+                                "warning": warning,
+                            })
                     
                     if json_key:
                         data = json_data.get(json_key)
@@ -1545,29 +1486,4 @@ class WeatherData(object):
                 ))
         
         # 处理天气预警
-        self._weather_warning = []
-        if self._warning_data:
-            if isinstance(self._warning_data, dict) and 'metadata' in self._warning_data:
-                converted_data = self._convert_new_warning_format_to_old(self._warning_data)
-                if converted_data and 'warning' in converted_data:
-                    warning_list = converted_data['warning']
-                else:
-                    warning_list = []
-                    _LOGGER.debug("无预警数据或转换失败")
-            else:
-                warning_list = []
-                _LOGGER.debug("无预警数据")
-            
-            for warningItem in warning_list:
-                self._weather_warning.append(WarningData(
-                    pubTime=warningItem.get("pubTime", ""),
-                    startTime=warningItem.get("startTime", ""),
-                    endTime=warningItem.get("endTime", ""),
-                    sender=warningItem.get("sender", ""),
-                    title=warningItem.get("title", ""),
-                    text=warningItem.get("text", ""),
-                    severity=warningItem.get("severity", ""),
-                    severityColor=warningItem.get("severityColor", ""),
-                    level=warningItem.get("level", ""),
-                    typeName=warningItem.get("typeName", "")
-                ))
+        self._weather_warning = self.warning_attributes()["warning"]

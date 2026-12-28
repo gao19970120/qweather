@@ -99,3 +99,31 @@ test('precompressed HA asset decodes exactly to the current JS', () => {
   const zlib = require('node:zlib');
   assert.deepEqual(zlib.gunzipSync(fs.readFileSync(js+'.gz')), fs.readFileSync(js));
 });
+
+test('warning detail retains active, cancellation and source fields, never invents null urgency', () => {
+  const i=card();
+  const warning={id:'test-a',title:'测试气象台发布大风黄色预警',sender:'测试气象台',pubTime:'2027-01-01T00:00Z',
+    startTime:'2027-01-01T00:05Z',onsetTime:'2027-01-01T02:00Z',endTime:'2027-01-01T04:00Z',
+    level:'黄色',severity:'moderate',certainty:'likely',urgency:null,messageType:'update',
+    text:'测试内容',criteria:'测试标准',instruction:'测试防御',color:{red:200,green:100,blue:30}};
+  const detail=i._renderWarningDialog({warning_status:'active',warning:[warning],warning_cancellations:[{...warning,id:'test-c',messageType:'cancel'}],
+    warning_attributions:['https://developer.qweather.com/attribution.html','测试声明']});
+  for (const text of ['测试气象台发布大风黄色预警','预计开始','失效','确定性','很可能','预警标准','防御指南','测试防御','近期解除','已解除','测试声明']) assert.ok(detail.includes(text),text);
+  assert.doesNotMatch(detail,/紧迫程度/);
+  assert.equal(i._getHighestWarningLevel([{level:'白色'},{level:'红色'}]),'红色');
+  i._openWarnings(); assert.ok(i.selectedWarningDetail);
+  i._handleKeydown({key:'Escape'}); assert.equal(i.selectedWarningDetail,null);
+});
+
+test('glance and warning detail distinguish unknown, stale, disabled and clear', () => {
+  const i=card();
+  const Glance=elements.get('new-weather-glance-card');
+  const g=new Glance();
+  g.config={entity:'weather.fixture',show_warning:true,show_no_warning:false};
+  for (const [status, expected] of [['stale','预警信息待刷新'],['unknown','预警状态未知'],['clear',''],['disabled','']]) {
+    g.hass={states:{'weather.fixture':{state:'sunny',attributes:{warning_status:status,warning:[]}}}};
+    assert.ok(g._renderWarningLine().includes(expected));
+    if(status==='stale') assert.match(i._renderWarningDialog({warning_status:status}),/暂无法确认最新状态/);
+    if(status==='unknown') assert.doesNotMatch(i._renderWarningDialog({warning_status:status}),/当前无生效预警/);
+  }
+});

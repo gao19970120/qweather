@@ -1,4 +1,4 @@
-console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.1   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
+console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.2   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
 import { LitElement, html, css } from "https://unpkg.com/lit-element@2.4.0/lit-element.js?module";
 
 class XiaoshiWeatherPhoneEditor extends LitElement {
@@ -4732,6 +4732,34 @@ class XiaoshiWeatherPadCard extends LitElement {
   }
 }
 
+// Warning v1 keeps the legacy warning array, with explicit freshness and cancellation.
+function qweatherWarningState(attrs = {}, unavailable = false) {
+  const warnings = Array.isArray(attrs.warning) ? attrs.warning : [];
+  const cancellations = Array.isArray(attrs.warning_cancellations) ? attrs.warning_cancellations : [];
+  const status = unavailable ? 'unknown' : attrs.warning_status || (warnings.length ? 'active' : 'unknown');
+  const stale = status === 'stale' || status === 'unknown';
+  const title = status === 'disabled' ? '预警未启用' : status === 'unknown' ? '预警状态未知' :
+    status === 'stale' ? '预警信息待刷新' :
+    warnings.length ? (warnings[0].title || warnings[0].typeName || '天气预警') :
+    cancellations.length ? '近期有预警解除' : '暂无预警';
+  const subtitle = status === 'disabled' ? '可在集成设置中启用' : status === 'unknown' ? '尚无有效查询结果' :
+    status === 'stale' ? (warnings.length ? '上次查询有 ' + warnings.length + ' 条预警' : '暂无法确认最新状态') :
+    warnings.length ? warnings.length + ' 条当前预警' :
+    cancellations.length ? cancellations.length + ' 条近期解除 · 无当前预警' : '当前无生效预警';
+  return {warnings, cancellations, status, stale, title, subtitle,
+    count: stale || status === 'disabled' ? '--' : warnings.length};
+}
+
+function qweatherWarningColor(item) {
+  const color = item?.color || {};
+  const rgb = ['red','green','blue'].map(key => color[key]);
+  if (rgb.every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 255)) {
+    return 'rgb(' + rgb.map(Math.round).join(',') + ')';
+  }
+  return ({red:'#ff5252',orange:'#ff8a36',yellow:'#ffd656',blue:'#5bacff',
+    purple:'#bd9aff',black:'#777',gray:'#aaa',green:'#6ac88b',amber:'#ffb84c',white:'#ddd'})[item?.severityColor] || '#ff8a54';
+}
+
 class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   static get properties() {
     return {
@@ -5947,6 +5975,19 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         font-weight: 350;
       }
 
+      .warning-detail-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+        gap: 5px 12px;
+        margin: 8px 0;
+        font-size: 12px;
+        color: var(--weather-text);
+      }
+      .warning-detail-grid span:first-child { color: var(--weather-muted); }
+      .warning-section { margin-top: 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .warning-section strong { display: block; color: var(--weather-text); margin-bottom: 3px; }
+      .warning-source { opacity: .85; margin-top: 12px; overflow-wrap: anywhere; }
+      .warning-source a { color: inherit; }
       .warning-item-time,
       .warning-item-text {
         color: var(--weather-muted);
@@ -6114,6 +6155,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     if (index < 0 || index >= entities.length || index === this.selectedEntityIndex) return;
     this._entityTransitionDirection = index > this.selectedEntityIndex ? 'forward' : 'backward';
     this.selectedEntityIndex = index;
+    this.selectedWarningDetail = null;
     this.selectedIndexDetail = null;
     this.selectedForecastDetail = null;
     this._updateActiveEntity();
@@ -6199,20 +6241,20 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _getHighestWarningLevel(warnings) {
     if (!Array.isArray(warnings) || warnings.length === 0) return '';
     const priority = ['红色', '橙色', '黄色', '蓝色'];
-    let level = '';
-    for (const item of warnings) {
-      const currentLevel = item?.level || '';
-      if (!currentLevel) continue;
-      if (!level || priority.indexOf(currentLevel) < priority.indexOf(level)) {
-        level = currentLevel;
-      }
-    }
-    return level;
+    return priority.find(level => warnings.some(item => item?.level === level)) || '';
   }
 
   _getWarningChipTheme(warnings) {
     const level = this._getHighestWarningLevel(warnings);
     if (!level) {
+      const primary = warnings?.[0];
+      const rgb = primary?.color;
+      const valid = rgb && ['red','green','blue'].every(k => typeof rgb[k] === 'number' && Number.isFinite(rgb[k]) && rgb[k] >= 0 && rgb[k] <= 255);
+      if (valid) {
+        const bright = .299 * rgb.red + .587 * rgb.green + .114 * rgb.blue > 145;
+        return {bg:qweatherWarningColor(primary),border:'rgba(255,255,255,.24)',
+          fg:bright?'#252525':'#fff',subtle:bright?'#343434':'#eee',countBg:'rgba(127,127,127,.22)'};
+      }
       return {
         bg: 'rgba(255, 255, 255, 0.135)',
         border: 'rgba(255, 255, 255, 0.2)',
@@ -6459,9 +6501,10 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     this.selectedIndexDetail = index;
   }
 
-  _openWarnings(warnings) {
-    if (!Array.isArray(warnings) || warnings.length === 0) return;
-    this.selectedWarningDetail = warnings;
+  _openWarnings() {
+    this.selectedIndexDetail = null;
+    this.selectedForecastDetail = null;
+    this.selectedWarningDetail = [];
   }
 
   _drawForecastCurves() {
@@ -6552,8 +6595,9 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const entities = this._getConfiguredEntities();
     const configuredWidth = this.config?.width;
     const condition = attrs.condition_cn || attrs.condition || this.entity.state || '未知';
-    const warning = Array.isArray(attrs.warning) ? attrs.warning : [];
-    const warningTheme = this._getWarningChipTheme(warning);
+    const warningState = qweatherWarningState(attrs);
+    const warning = warningState.warnings;
+    const warningTheme = this._getWarningChipTheme(warningState.stale ? [] : warning);
     const aqi = attrs.aqi || {};
     const aqiCategory = aqi.category || '未知';
     const aqiValue = aqi.aqi || aqi.value || attrs.aqis || '--';
@@ -6609,19 +6653,19 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
                   </div>
                 </div>
                 <button
-                  class="warning-chip glass ${warning.length ? 'has-warning' : ''}"
+                  class="warning-chip glass ${warning.length && !warningState.stale ? 'has-warning' : ''}"
                   style="--warning-chip-bg:${warningTheme.bg}; --warning-chip-border:${warningTheme.border}; --warning-chip-fg:${warningTheme.fg}; --warning-chip-subtle:${warningTheme.subtle}; --warning-chip-count-bg:${warningTheme.countBg};"
-                  ?disabled=${!warning.length}
-                  @click=${() => this._openWarnings(warning)}>
+                  ?disabled=${warningState.status === 'disabled'}
+                  @click=${() => this._openWarnings()}>
                   <div class="warning-chip-copy">
                     <div class="warning-chip-meta">
-                      <ha-icon icon="${warning.length ? 'mdi:alert-circle-outline' : 'mdi:shield-check-outline'}"></ha-icon>
+                      <ha-icon icon="${warningState.stale ? 'mdi:alert-outline' : warning.length ? 'mdi:alert-circle-outline' : warningState.status === 'clear' ? 'mdi:shield-check-outline' : 'mdi:shield-off-outline'}"></ha-icon>
                       <span>${warning.length ? '天气预警' : '预警状态'}</span>
                     </div>
-                    <div class="warning-chip-title">${warning.length ? `${warning[0].title || warning[0].typeName || '预警生效中'}` : '暂无预警'}</div>
-                    <div class="warning-chip-subtitle">${this._getWarningStatusText(warning)}</div>
+                    <div class="warning-chip-title">${warningState.title}</div>
+                    <div class="warning-chip-subtitle">${warningState.subtitle}</div>
                   </div>
-                  <div class="warning-chip-count">${warning.length ? warning.length : 0}</div>
+                  <div class="warning-chip-count">${warningState.count}</div>
                 </button>
               </div>
             </div>
@@ -6645,7 +6689,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
           ${this._renderInspector(attrs)}
         </div>
         ${this.selectedIndexDetail ? this._renderIndexDetailDialog(this.selectedIndexDetail) : ''}
-        ${this.selectedWarningDetail ? this._renderWarningDialog(this.selectedWarningDetail) : ''}
+        ${this.selectedWarningDetail ? this._renderWarningDialog(attrs) : ''}
         ${this.selectedForecastDetail ? this._renderForecastDetail(this.selectedForecastDetail) : ''}
       </div>
     `;
@@ -7008,43 +7052,61 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     `;
   }
 
-  _renderWarningDialog(warnings) {
+  _renderWarningDialog(attrs) {
+    const state = qweatherWarningState(attrs);
+    const label = (value, labels) => value ? (labels[value] || value) : null;
+    const timeRows = item => [
+      ['发布', item.pubTime], ['生效', item.startTime], ['预计开始', item.onsetTime], ['失效', item.endTime]
+    ].filter(([,v]) => v).map(([k,v]) => [k, this._formatToShanghaiTime(v)]);
+    const renderItem = (item, cancelled = false) => {
+      const rows = [
+        ...timeRows(item), ['发布机构', item.sender],
+        ['严重程度', label(item.severity, {minor:'轻微',moderate:'中等',severe:'严重',extreme:'极端',unknown:'未知'})],
+        ['紧迫程度', label(item.urgency, {immediate:'立即行动',expected:'尽快行动',future:'近期行动',past:'事件已结束',unknown:'未知'})],
+        ['确定性', label(item.certainty, {observed:'已经发生',likely:'很可能',possible:'可能',unlikely:'不太可能',unknown:'未知'})],
+      ].filter(([,v]) => v);
+      const type = cancelled ? '已解除' : item.messageType === 'update' ? '更新' : item.messageType === 'alert' ? '首次发布' : '预警';
+      return html`
+        <div class="warning-item-v2" style="--warning-color: ${cancelled ? 'var(--weather-muted)' : qweatherWarningColor(item)};">
+          <div class="warning-item-head">
+            <div class="warning-item-title">${item.title || [item.sender, item.typeName, item.level].filter(Boolean).join(' ') || '天气预警'}</div>
+            <div class="warning-item-time">${type}</div>
+          </div>
+          <div class="warning-detail-grid">${rows.map(([k,v]) => html`<div><span>${k}：</span><span>${v}</span></div>`)}</div>
+          <div class="warning-item-text warning-section">${item.text || '暂无详细说明'}</div>
+          ${item.criteria ? html`<div class="warning-item-text warning-section"><strong>预警标准（供参考）</strong>${item.criteria}</div>` : ''}
+          ${item.instruction ? html`<div class="warning-item-text warning-section"><strong>防御指南</strong>${item.instruction}</div>` : ''}
+        </div>`;
+    };
     return html`
       <div class="detail-overlay" @click=${() => this.selectedWarningDetail = null}>
-        <div class="detail-dialog warning-dialog glass" @click=${e => e.stopPropagation()}>
+        <div class="detail-dialog warning-dialog glass" role="dialog" aria-label="天气预警" @click=${e => e.stopPropagation()}>
           <div class="detail-head">
             <div>
               <div class="detail-title">天气预警</div>
               <div class="detail-meta">
-                <span class="detail-chip glass">${warnings.length} 条预警</span>
+                <span class="detail-chip glass">${state.subtitle}</span>
+                ${attrs.warning_last_success ? html`<span class="detail-chip glass">更新 ${this._formatToShanghaiTime(attrs.warning_last_success)}</span>` : ''}
               </div>
             </div>
-            <button class="icon-button" title="关闭" @click=${() => this.selectedWarningDetail = null}>
+            <button class="icon-button" title="关闭" aria-label="关闭" @click=${() => this.selectedWarningDetail = null}>
               <ha-icon icon="mdi:close"></ha-icon>
             </button>
           </div>
           <div class="warning-list">
-            ${warnings.map(item => {
-              const level = item.level || '预警';
-              const typeName = item.typeName || item.type || '天气';
-              const sender = item.sender || item.title || '气象台';
-              const startTime = this._formatToShanghaiTime(item.startTime || item.pubTime || item.date || '--');
-              const text = item.text || item.description || '暂无详细说明';
-              const color = this._getWarningColor([item]) || '#ff8a54';
-              return html`
-                <div class="warning-item-v2" style="--warning-color: ${color};">
-                  <div class="warning-item-head">
-                    <div class="warning-item-title">${sender} ${typeName}${level}</div>
-                    <div class="warning-item-time">${startTime}</div>
-                  </div>
-                  <div class="warning-item-text">${text}</div>
-                </div>
-              `;
-            })}
+            ${state.stale ? html`<div class="warning-item-text">以下为上次成功查询的数据，最新预警状态尚未确认。</div>` : ''}
+            ${state.warnings.map(item => renderItem(item))}
+            ${state.cancellations.length ? html`<div class="warning-item-text">近期解除</div>` : ''}
+            ${state.cancellations.map(item => renderItem(item, true))}
+            ${!state.warnings.length && !state.cancellations.length ? html`<div class="empty-state">${state.title}</div>` : ''}
+          </div>
+          <div class="warning-item-text warning-source">
+            ${(attrs.warning_attributions || []).filter(value => typeof value === 'string').map(value =>
+              /^https:\/\//i.test(value) ? html`<div><a href=${value} target="_blank" rel="noopener noreferrer">数据来源 / 和风天气</a></div>` : html`<div>${value}</div>`)}
+            <div>预警信息以当地官方发布为准。</div>
           </div>
         </div>
-      </div>
-    `;
+      </div>`;
   }
 
   setConfig(config) {
@@ -9956,13 +10018,14 @@ class QWeatherGlanceCard extends LitElement {
 
   _renderWarningLine() {
     if (!this.config?.show_warning) return html``;
-    const warnings = this._getWarnings();
-    const count = warnings.length;
-    if (!count && this.config.show_no_warning === false) return html``;
-
-    const level = this._getWarningLevel(warnings);
-    const color = this._getWarningColor(level, count);
-    const text = count ? `天气预警 ${count}` : '暂无预警';
+    const entity = this.hass?.states?.[this.config?.entity];
+    const state = qweatherWarningState(entity?.attributes || {}, !entity || entity.state === 'unavailable');
+    const count = state.warnings.length;
+    if (state.status === 'clear' && !state.cancellations.length && this.config.show_no_warning === false) return html``;
+    if (state.status === 'disabled' && this.config.show_no_warning === false) return html``;
+    const level = this._getWarningLevel(state.warnings);
+    const color = state.stale ? 'rgba(255, 186, 95, 0.96)' : this._getWarningColor(level, count);
+    const text = state.stale || state.status === 'disabled' || !count ? state.title : `天气预警 ${count}`;
     return html`
       <div class="warning-line" style="--warning-color: ${color};">
         <span>${text}</span>

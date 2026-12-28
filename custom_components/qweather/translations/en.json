@@ -16,7 +16,8 @@
     "step": {
       "update_interval": {
         "data": {
-          "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)"
+          "minutely_update_interval_minutes": "Minute precipitation refresh interval (minutes)",
+          "warning_refresh_interval_minutes": "Warning refresh interval (minutes; 0 follows weather, 10 recommended)"
         }
       },
       "user": {
@@ -94,7 +95,8 @@
           "host": "API Host",
           "enable_minutely": "Enable minute precipitation",
           "no_update_at_night": "Do not update at night",
-          "api_key": "API Key"
+          "api_key": "API Key",
+          "warning_refresh_interval_minutes": "Warning refresh interval (minutes; 0 follows weather, 10 recommended)"
         },
         "description": "Leave an existing secret blank only when keeping the same authentication method. Changing methods requires new credentials. Settings are saved only after validation."
       },
@@ -114,7 +116,8 @@
           "jwt_developer_id": "Developer ID",
           "jwt_project_id": "Project ID",
           "jwt_key_id": "Credential ID",
-          "jwt_private_key": "Ed25519 PEM private key"
+          "jwt_private_key": "Ed25519 PEM private key",
+          "warning_refresh_interval_minutes": "Warning refresh interval (minutes; 0 follows weather, 10 recommended)"
         },
         "description": "Leave an existing secret blank only when keeping the same authentication method. Changing methods requires new credentials. Settings are saved only after validation."
       }

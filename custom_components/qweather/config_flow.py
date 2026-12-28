@@ -331,6 +331,7 @@ class QWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required(CONF_UPDATE_INTERVAL, default=current_interval): vol.In(UPDATE_INTERVAL_OPTIONS),
             vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=user_input.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
             vol.Optional("minutely_update_interval_minutes", default=int(user_input.get("minutely_update_interval_minutes", 15))): vol.All(vol.Coerce(int), vol.Range(min=5, max=60)),
+            vol.Optional("warning_refresh_interval_minutes", default=int(user_input.get("warning_refresh_interval_minutes", 0))): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
         })
 
         return self.async_show_form(
@@ -433,6 +434,7 @@ class QweatherOptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_UPDATE_INTERVAL, default=saved): vol.In(intervals),
             vol.Required(CONF_NO_UPDATE_AT_NIGHT, default=config.get(CONF_NO_UPDATE_AT_NIGHT, False)): bool,
             vol.Optional("minutely_update_interval_minutes", default=int(config.get("minutely_update_interval_minutes", 15))): vol.All(vol.Coerce(int), vol.Range(min=5, max=60)),
+            vol.Optional("warning_refresh_interval_minutes", default=int(config.get("warning_refresh_interval_minutes", 0))): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
         }
         for field in (CONF_ENABLE_HOURLY, CONF_ENABLE_MINUTELY, CONF_ENABLE_WARNING, CONF_ENABLE_AIR, CONF_ENABLE_YESTERDAY, CONF_ENABLE_INDICES):
             schema[vol.Required(field, default=config.get(field, False))] = bool

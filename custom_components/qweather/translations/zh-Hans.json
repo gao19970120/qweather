@@ -38,7 +38,8 @@
         "data": {
           "update_interval_minutes": " ",
           "no_update_at_night": "数据夜间不更新",
-          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）"
+          "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）",
+          "warning_refresh_interval_minutes": "预警刷新间隔（分钟，0 跟随天气，建议 10）"
         }
       },
       "api_features": {
@@ -130,7 +131,8 @@
           "enable_indices": "启用天气指数",
           "enable_minutely": "启用分钟天气",
           "minutely_update_interval_minutes": "分钟降水刷新间隔（分钟）",
-          "api_key": "API Key"
+          "api_key": "API Key",
+          "warning_refresh_interval_minutes": "预警刷新间隔（分钟，0 跟随天气，建议 10）"
         },
         "description": "同一认证方式的已有密钥可留空，切换方式需要填写新凭据。校验成功后才保存。"
       },
@@ -150,7 +152,8 @@
           "jwt_developer_id": "开发者 ID",
           "jwt_project_id": "项目 ID",
           "jwt_key_id": "凭据 ID",
-          "jwt_private_key": "Ed25519 PEM 私钥"
+          "jwt_private_key": "Ed25519 PEM 私钥",
+          "warning_refresh_interval_minutes": "预警刷新间隔（分钟，0 跟随天气，建议 10）"
         },
         "description": "同一认证方式的已有密钥可留空，切换方式需要填写新凭据。校验成功后才保存。"
       }
