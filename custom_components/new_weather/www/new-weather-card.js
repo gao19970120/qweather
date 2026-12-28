@@ -1,4 +1,4 @@
-console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.2   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
+console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.3   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
 import { LitElement, html, css } from "https://unpkg.com/lit-element@2.4.0/lit-element.js?module";
 
 class XiaoshiWeatherPhoneEditor extends LitElement {
@@ -4844,8 +4844,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         --weather-border: rgba(255, 255, 255, 0.24);
         --weather-border-soft: rgba(255, 255, 255, 0.14);
         --weather-text: rgba(248, 252, 255, 0.96);
-        --weather-muted: rgba(223, 235, 247, 0.74);
-        --weather-faint: rgb(255 255 255 / 77%);
+        --weather-muted: rgba(234, 244, 252, 0.91);
+        --weather-faint: rgb(255 255 255 / 90%);
         background: rgba(31, 148, 191, 0.6);
         box-shadow: 0 28px 70px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.2);
       }
@@ -4916,8 +4916,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         text-overflow: ellipsis;
         padding: 7px 13px;
         border-radius: 999px;
-        font-size: 12px;
-        font-weight: 350;
+        font-size: 15px;
+        font-weight: 500;
       }
 
       .entity-pill.active,
@@ -5078,7 +5078,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .sun-chip span,
       .warning-chip span {
         color: inherit;
-        font-size: 11.5px;
+        font-size: 13px;
         line-height: 1;
         font-variant-numeric: tabular-nums;
       }
@@ -5103,13 +5103,13 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         flex-direction: column;
         align-items: flex-start;
         gap: 4px;
-        color: rgba(234, 244, 252, 0.72);
+        color: rgba(234, 244, 252, 0.94);
         font-size: 11px;
       }
 
       .sun-slot-label span {
         color: inherit;
-        font-size: 11px;
+        font-size: 13px;
       }
 
       .sun-slot-copy {
@@ -5122,7 +5122,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .sun-slot-time {
         color: rgba(255, 255, 255, 0.98);
-        font-size: 20px;
+        font-size: 22px;
         line-height: 1;
         letter-spacing: 0;
         font-variant-numeric: tabular-nums;
@@ -5150,15 +5150,15 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .warning-chip-title {
         color: var(--warning-chip-fg, rgba(248, 252, 255, 0.94));
-        font-size: 14px;
+        font-size: 16px;
         line-height: 1.15;
-        font-weight: 350;
+        font-weight: 500;
         text-wrap: balance;
       }
 
       .warning-chip-subtitle {
         color: var(--warning-chip-subtle, rgba(235, 242, 249, 0.72));
-        font-size: 10.5px;
+        font-size: 13px;
         line-height: 1.25;
         letter-spacing: 0.01em;
       }
@@ -5172,7 +5172,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         color: var(--warning-chip-fg, rgba(249, 252, 255, 0.96));
         background: var(--warning-chip-count-bg, rgba(255, 255, 255, 0.1));
         text-align: center;
-        font-size: 12px;
+        font-size: 15px;
         line-height: 1;
         font-variant-numeric: tabular-nums;
       }
@@ -5183,7 +5183,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .metrics {
         display: grid;
-        grid-template-columns: repeat(4, minmax(128px, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 10px;
         margin: 14px 0;
       }
@@ -5192,9 +5192,9 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         min-width: 0;
         display: grid;
         grid-template-columns: 18px minmax(0, 1fr);
-        gap: 10px;
+        gap: 7px;
         align-items: center;
-        padding: 10px 12px;
+        padding: 9px 10px;
         border-radius: 16px;
       }
 
@@ -5214,16 +5214,19 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       }
 
       .metric-label {
-        font-size: 11px;
+        font-size: 13px;
         color: var(--weather-faint);
-        white-space: nowrap;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.2;
       }
 
       .metric-value {
         margin-top: 3px;
-        font-size: 14px;
-        font-weight: 350;
+        font-size: 17px;
+        font-weight: 500;
         color: var(--weather-text);
+        line-height: 1.2;
         white-space: normal;
         overflow-wrap: anywhere;
         font-variant-numeric: tabular-nums;
@@ -5265,8 +5268,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         min-width: 72px;
         padding: 8px 16px;
         border-radius: 999px;
-        font-size: 12px;
-        font-weight: 350;
+        font-size: 15px;
+        font-weight: 500;
       }
 
       .minutely-summary {
@@ -5274,10 +5277,9 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         min-width: 0;
         text-align: right;
         color: var(--weather-muted);
-        font-size: 12px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-size: 14px;
+        white-space: normal;
+        line-height: 1.25;
       }
 
       .forecast-scroll {
@@ -5316,10 +5318,11 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .forecast-card {
         position: relative;
         display: grid;
-        grid-template-rows: 22px 19px 132px 20px 40px 34px;
-        width: 112px;
-        min-height: 270px;
-        padding: 10px 9px;
+        grid-template-rows: 60px 132px 36px 36px 46px;
+        width: 100%;
+        min-width: 0;
+        min-height: 330px;
+        padding: 9px 7px;
         border-radius: 18px;
         text-align: center;
         overflow: hidden;
@@ -5363,50 +5366,63 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         opacity: 0.9;
       }
 
-      .forecast-time,
-      .forecast-date,
-      .rain-label,
-      .forecast-wind {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+      .forecast-heading {
+        min-width: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        padding: 2px 1px;
+        border-radius: 10px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.15;
       }
 
       .forecast-time {
-        font-size: 13px;
-        font-weight: 350;
-        color: rgba(255, 255, 255, 0.98);
-      }
-
-      .forecast-detail-trigger {
-        width: 100%;
-        border: 0;
-        border-radius: 7px;
-        padding: 0;
-        background: transparent;
-        cursor: pointer;
-        color: inherit;
-        font: inherit;
-        display: inline-flex;
-        justify-content: center;
-        align-items: center;
-        gap: 3px;
+        font-size: 17px;
+        font-weight: 550;
+        color: var(--weather-text);
         white-space: nowrap;
       }
 
-      .forecast-detail-trigger ha-icon {
-        --mdc-icon-size: 12px;
-        opacity: 0.75;
-        flex: 0 0 auto;
+      .forecast-detail-trigger {
+        border: 1px solid var(--weather-border-soft);
+        background: rgba(255, 255, 255, 0.10);
+        cursor: pointer;
+        color: inherit;
+        touch-action: pan-x;
+      }
+
+      .forecast-detail-trigger .forecast-time {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-color: var(--weather-faint);
+        text-decoration-thickness: 1px;
+      }
+
+      .forecast-detail-trigger:active {
+        background: rgba(255, 255, 255, 0.24);
       }
 
       .forecast-detail-trigger:focus-visible {
-        outline: 1px solid var(--weather-blue);
+        outline: 2px solid var(--weather-blue);
+        outline-offset: -2px;
       }
 
       .forecast-date {
-        color: rgba(255, 255, 255, 0.92);
-        font-size: 11px;
+        color: var(--weather-text);
+        font-size: 14px;
+        white-space: nowrap;
+      }
+
+      .forecast-temp-caption {
+        color: var(--weather-text);
+        font-size: 14px;
+        font-weight: 450;
+        white-space: nowrap;
       }
 
       .temp-zone {
@@ -5451,8 +5467,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         position: absolute;
         left: 50%;
         transform: translateX(-50%);
-        font-size: 12px;
-        font-weight: 350;
+        font-size: 15px;
+        font-weight: 500;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
@@ -5460,31 +5476,38 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .temp-label.high,
       .temp-label.hourly {
         color: var(--weather-orange);
-        top: -19px;
+        top: -21px;
       }
 
       .temp-label.low {
-        color: rgba(223, 245, 255, 0.72);
+        color: rgba(239, 250, 255, 0.96);
         text-shadow: 0 1px 2px rgba(8, 42, 58, 0.32);
-        top: 8px;
+        top: 9px;
       }
 
       .temp-label.minutely {
         color: var(--weather-green);
-        top: -19px;
+        top: -21px;
       }
 
       .rain-label {
         align-self: center;
         justify-self: center;
         max-width: 100%;
-        min-height: 18px;
+        min-height: 25px;
         padding: 2px 7px;
         border-radius: 999px;
         color: rgba(0, 30, 39, 1);
         background: rgba(79, 203, 236, 0.2);
-        font-size: 11px;
-        font-weight: 350;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.08;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
 
       .forecast-scroll.mode-forward {
@@ -5535,38 +5558,46 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         object-fit: contain;
       }
 
-      .forecast-wind .forecast-gust {
+      .forecast-rain-probability {
         display: block;
-        font-size: 10px;
-        color: var(--weather-faint);
-        line-height: 1.25;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .forecast-gust {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        font-size: 13px;
+        color: var(--weather-text);
+        line-height: 1.12;
         white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
 
       .forecast-wind {
-        color: var(--weather-muted);
-        font-size: 12px;
-        font-weight: 350;
+        color: var(--weather-text);
+        font-size: 14px;
+        font-weight: 450;
         white-space: normal;
-        line-height: 1.25;
+        line-height: 1.12;
+        overflow-wrap: anywhere;
       }
 
       .curve-canvas {
         position: absolute;
-        top: 58px;
+        top: 74px;
         left: 0;
         right: 0;
         width: 100%;
-        height: 132px;
+        height: 124px;
         pointer-events: none;
         z-index: 2;
       }
 
       .icon-button {
-        width: 38px;
-        height: 38px;
+        width: 44px;
+        height: 44px;
         padding: 0;
         border: 1px solid var(--weather-border-soft);
         border-radius: 15px;
@@ -5671,13 +5702,13 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .aqi-unit {
         margin-top: 4px;
         color: var(--weather-muted);
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 350;
       }
 
       .aqi-title {
         padding-right: 20px;
-        font-size: 17px;
+        font-size: 19px;
         font-weight: 350;
         white-space: nowrap;
       }
@@ -5685,14 +5716,14 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .aqi-subtitle {
         margin-top: 6px;
         color: var(--weather-muted);
-        font-size: 12px;
+        font-size: 14px;
         line-height: 1.45;
       }
 
       .aqi-subtitle strong {
         display: block;
         color: var(--weather-text);
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 350;
         white-space: nowrap;
       }
@@ -5718,7 +5749,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         border-top: 0;
         border-radius: 0 0 18px 18px;
         color: var(--weather-faint);
-        font-size: 11px;
+        font-size: 13px;
       }
 
       .pollutants {
@@ -5750,24 +5781,25 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .pollutant-name {
         color: var(--weather-faint);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 350;
       }
 
       .pollutant-value {
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
-        gap: 4px;
+        gap: 3px;
         margin-top: 3px;
-        font-size: 18px;
-        font-weight: 350;
+        font-size: 20px;
+        font-weight: 500;
         font-variant-numeric: tabular-nums;
         color: rgba(255, 255, 255, 0.98);
       }
 
       .pollutant-unit {
         color: rgba(186, 220, 236, 0.96);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 350;
       }
 
@@ -5784,13 +5816,13 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         align-items: baseline;
         margin: 4px 2px 4px;
         color: var(--weather-text);
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 350;
       }
 
       .inspector-section-title span:last-child {
         color: var(--weather-faint);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 350;
       }
 
@@ -5834,15 +5866,15 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       }
 
       .index-name {
-        font-size: 12px;
-        font-weight: 350;
+        font-size: 14px;
+        font-weight: 500;
       }
 
       .index-category {
         max-width: none;
         color: var(--index-color, var(--weather-green));
-        font-size: 11px;
-        font-weight: 350;
+        font-size: 13px;
+        font-weight: 500;
       }
 
       .index-preview {
@@ -5882,7 +5914,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       }
 
       .detail-title {
-        font-size: 19px;
+        font-size: 21px;
         font-weight: 350;
         color: rgba(241,241,241,0.94);
       }
@@ -5898,14 +5930,14 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         padding: 5px 8px;
         border-radius: 999px;
         color: var(--weather-muted);
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 350;
       }
 
       .detail-text {
         margin-top: 14px;
         color: var(--weather-text);
-        font-size: 14px;
+        font-size: 16px;
         line-height: 1.65;
       }
 
@@ -5930,14 +5962,14 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .forecast-detail-row span {
         display: block;
-        font-size: 11px;
+        font-size: 13px;
         color: var(--weather-faint);
       }
 
       .forecast-detail-row strong {
         display: block;
         margin-top: 3px;
-        font-size: 15px;
+        font-size: 17px;
         font-weight: 450;
         color: var(--weather-text);
         overflow-wrap: anywhere;
@@ -5977,10 +6009,10 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
 
       .warning-detail-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(164px, 1fr));
         gap: 5px 12px;
         margin: 8px 0;
-        font-size: 12px;
+        font-size: 14px;
         color: var(--weather-text);
       }
       .warning-detail-grid span:first-child { color: var(--weather-muted); }
@@ -5991,7 +6023,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       .warning-item-time,
       .warning-item-text {
         color: var(--weather-muted);
-        font-size: 12px;
+        font-size: 14px;
         line-height: 1.5;
       }
 
@@ -5999,7 +6031,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         padding: 18px 10px;
         color: var(--weather-muted);
         text-align: center;
-        font-size: 12px;
+        font-size: 14px;
       }
 
       @media (max-width: 680px) {
@@ -6259,7 +6291,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         bg: 'rgba(255, 255, 255, 0.135)',
         border: 'rgba(255, 255, 255, 0.2)',
         fg: 'rgba(248, 252, 255, 0.96)',
-        subtle: 'rgba(235, 242, 249, 0.72)',
+        subtle: 'rgba(235, 242, 249, 0.93)',
         countBg: 'rgba(255, 255, 255, 0.1)'
       };
     }
@@ -6408,8 +6440,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _tempTop(value, range) {
     const temp = parseFloat(value);
     if (Number.isNaN(temp)) return 58;
-    const top = ((range.max - temp) / range.range) * 96 + 14;
-    return Math.max(8, Math.min(top, 108));
+    const top = ((range.max - temp) / range.range) * 76 + 22;
+    return Math.max(22, Math.min(top, 98));
   }
 
   _formatForecastTime(datetime, mode) {
@@ -6514,26 +6546,31 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     if (!canvas) return;
     const cards = Array.from(this.shadowRoot.querySelectorAll('.forecast-card'));
     if (cards.length < 2) return;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const cardRects = cards.map(card => card.getBoundingClientRect());
-    const firstRect = cardRects[0];
-    const lastRect = cardRects[cardRects.length - 1];
-    const itemWidth = firstRect.width;
-    const totalWidth = Math.max(rect.width, lastRect.left - firstRect.left + itemWidth);
+    // Layout coordinates are independent of CSS/browser zoom.
+    const grid = canvas.parentElement;
+    const zones = cards.map(card => card.querySelector('.temp-zone'));
+    if (!grid || zones.some(zone => !zone)) return;
+    const firstZone = zones[0];
+    const zoneTop = cards[0].offsetTop + cards[0].clientTop + firstZone.offsetTop;
+    const zoneHeight = firstZone.offsetHeight;
+    const lastCard = cards[cards.length - 1];
+    const totalWidth = Math.max(grid.clientWidth, lastCard.offsetLeft + lastCard.offsetWidth);
+    if (!totalWidth || !zoneHeight) return;
     const dpr = window.devicePixelRatio || 1;
+    canvas.style.top = `${zoneTop}px`;
+    canvas.style.height = `${zoneHeight}px`;
     const canvasWidth = Math.round(totalWidth * dpr);
-    const canvasHeight = Math.round(rect.height * dpr);
+    const canvasHeight = Math.round(zoneHeight * dpr);
     const valueSignature = data.map(item => [
       item.datetime || '',
       item.native_temperature ?? '',
       item.native_temp_low ?? ''
     ].join(':')).join('|');
-    const layoutSignature = cardRects.map(item => `${Math.round(item.left - firstRect.left)},${Math.round(item.width)}`).join('|');
+    const layoutSignature = cards.map(item => `${item.offsetLeft},${item.offsetWidth},${item.offsetTop}`).join('|');
     const signature = [
       this.forecastMode,
       Math.round(totalWidth),
-      Math.round(rect.height),
+      zoneHeight, zoneTop,
       dpr,
       layoutSignature,
       valueSignature
@@ -6546,11 +6583,11 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     if (canvas.style.width !== canvasCssWidth) canvas.style.width = canvasCssWidth;
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, totalWidth, rect.height);
+    ctx.clearRect(0, 0, totalWidth, zoneHeight);
     const range = this._getTemperatureRange(data);
     const makePoints = key => data.map((item, index) => ({
-      x: (cardRects[index].left - firstRect.left) + (cardRects[index].width / 2),
-      y: this._metricNumber(item[key]) === null ? null : this._tempTop(item[key], range)
+      x: cards[index].offsetLeft + cards[index].clientLeft + zones[index].offsetLeft + zones[index].offsetWidth / 2,
+      y: this._metricNumber(item[key]) === null ? null : cards[index].offsetTop + cards[index].clientTop + zones[index].offsetTop - zoneTop + this._tempTop(item[key], range) + 4
     }));
     const draw = (points, color) => {
       if (points.length < 2) return;
@@ -6745,6 +6782,13 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const range = this._getTemperatureRange(data);
     const mode = this.forecastMode;
     const itemWidth = 112;
+    const gap = 8;
+    const minDailyWidth = 104;
+    const total = data.length * itemWidth + (data.length - 1) * gap;
+    const minDailyTotal = data.length * minDailyWidth + (data.length - 1) * gap;
+    const gridStyle = mode === 'daily'
+      ? `grid-template-columns: repeat(${data.length}, minmax(${minDailyWidth}px, 1fr)); width: min(100%, ${total}px); min-width: ${minDailyTotal}px;`
+      : `grid-template-columns: repeat(${data.length}, ${itemWidth}px); width: ${total}px;`;
     return html`
       <div
         class="forecast-scroll mode-${this._forecastTransitionDirection}"
@@ -6752,8 +6796,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         @pointermove=${this._handleForecastPointerMove}
         @pointerup=${this._handleForecastPointerEnd}
         @pointercancel=${this._handleForecastPointerEnd}>
-        <div class="forecast-grid" style="grid-template-columns: repeat(${data.length}, ${itemWidth}px);">
-          <canvas class="curve-canvas" style="width: ${data.length * itemWidth}px;"></canvas>
+        <div class="forecast-grid" style="${gridStyle}">
+          <canvas class="curve-canvas"></canvas>
           ${data.map(item => this._renderForecastItem(item, range, mode))}
         </div>
       </div>
@@ -6774,19 +6818,24 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const probability = extra.probability;
     const rainText = this._precipValue(rain, 'mm');
     const probabilityText = probability ? `${probability.label === '最高' ? '' : probability.label}${this._metricValue(probability.value, '%', 0)}` : '';
-    const gustCaption = extra.gust ? `${extra.gust.label === '最高' ? '最大' : extra.gust.label}阵风 ${this._metricValue(extra.gust.value, 'km/h')}` : '';
+    const gustLabel = extra.gust ? `${extra.gust.label === '最高' ? '最大' : extra.gust.label}阵风` : '';
+    const gustValue = extra.gust ? this._metricValue(extra.gust.value, 'km/h') : '';
     const openDetail = mode !== 'minutely';
     const forecastTime = this._formatForecastTime(item.datetime, mode);
+    const forecastDate = this._formatForecastDate(item.datetime, mode);
+    const heading = html`
+      <span class="forecast-time">${forecastTime}</span>
+      <span class="forecast-date">${forecastDate}</span>
+      ${tempCaption ? html`<span class="forecast-temp-caption">${tempCaption}</span>` : ''}
+    `;
 
     return html`
       <div class="forecast-card glass ${this._isCurrentForecastItem(item.datetime, mode) ? 'current-day' : ''}">
-        <div class="forecast-time">${openDetail ? html`
-          <button class="forecast-detail-trigger" title="点击查看详细天气" aria-label="${forecastTime}详细天气"
-            @click=${() => this._openForecastDetail(item, mode)}>
-            ${forecastTime}<ha-icon icon="mdi:information-outline"></ha-icon>
-          </button>` : forecastTime}
-        </div>
-        <div class="forecast-date">${this._formatForecastDate(item.datetime, mode)}${tempCaption ? ` · ${tempCaption}` : ''}</div>
+        ${openDetail ? html`
+          <button type="button" class="forecast-heading forecast-detail-trigger" title="点击日期或时间查看详细天气"
+            aria-label="${forecastTime} ${forecastDate} 详细天气"
+            @click=${() => this._openForecastDetail(item, mode)}>${heading}</button>
+          ` : html`<div class="forecast-heading">${heading}</div>`}
         <div class="temp-zone">
           ${rain !== null && rain > 0 ? html`<div class="rain-fill" style="height: ${rainHeight}%;"></div>` : ''}
           ${this._metricNumber(high) !== null ? html`<div class="temp-dot ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}" style="top: ${this._tempTop(high, range)}px;">
@@ -6798,11 +6847,11 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
             </div>
           ` : ''}
         </div>
-        <div class="rain-label" title="${probability ? `降水量 · ${probability.label}降水概率` : '降水量'}">${rainText}${probabilityText ? ` · ${probabilityText}` : ''}</div>
+        <div class="rain-label" title="${probability ? `降水量 · ${probability.label}降水概率` : '降水量'}"><span>${rainText}</span>${probabilityText ? html`<span class="forecast-rain-probability">${probabilityText}</span>` : ''}</div>
         <div class="forecast-icon">
           <img src="${this._getWeatherIcon(text)}" alt="${text}">
         </div>
-        <div class="forecast-wind">${wind || text}${gustCaption ? html`<span class="forecast-gust" title="${gustCaption}">${gustCaption}</span>` : ''}</div>
+        <div class="forecast-wind">${wind || text}${gustValue ? html`<span class="forecast-gust" title="${gustLabel} ${gustValue}"><span>${gustLabel}</span><span>${gustValue}</span></span>` : ''}</div>
       </div>
     `;
   }

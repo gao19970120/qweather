@@ -127,3 +127,36 @@ test('glance and warning detail distinguish unknown, stale, disabled and clear',
     if(status==='unknown') assert.doesNotMatch(i._renderWarningDialog({warning_status:status}),/当前无生效预警/);
   }
 });
+
+test('tablet forecast date/time and temperature captions form one large button', () => {
+  const i=card(), daily={datetime:todayString(1),native_temperature:10,native_temp_low:-4,temperature_avg:-12.3,
+    native_precipitation:125.6,daytime_precipitation_probability:95,daytime_wind_gust:123.5,text:'多云'};
+  const range={min:-4,max:10,range:14};
+  const d=i._renderForecastItem(daily,range,'daily');
+  const heading=/<button[^>]*class="forecast-heading forecast-detail-trigger"[\s\S]*?<\/button>/.exec(d)?.[0];
+  assert.ok(heading); assert.match(heading,/class="forecast-time"/); assert.match(heading,/class="forecast-date"/);
+  assert.match(heading,/class="forecast-temp-caption">均温-12.3°/);
+  assert.doesNotMatch(heading,/information-outline/);
+  assert.match(d,/class="forecast-rain-probability">昼95%/);
+  assert.match(d,/最大阵风|昼阵风/); assert.match(d,/123.5km\/h/);
+  const h=i._renderForecastItem({...daily,datetime:todayString()+' 12:00',apparent_temperature:-12.3},range,'hourly');
+  assert.match(h,/class="forecast-time">12:00/); assert.match(h,/class="forecast-temp-caption">体感-12.3°/);
+  const m=i._renderForecastItem(daily,range,'minutely');
+  assert.doesNotMatch(m,/forecast-detail-trigger|forecast-temp-caption/);
+  i.entity={attributes:{daily_forecast:Array.from({length:7},()=>daily)}};
+  assert.match(i._renderForecast(),/repeat\(7, minmax\(104px, 1fr\)\)/);
+});
+
+test('curve uses layout geometry rather than scaled screen coordinates', () => {
+  const i=card(), points=[];
+  i.entity={attributes:{daily_forecast:[{datetime:todayString(),native_temperature:10,native_temp_low:0},{datetime:todayString(1),native_temperature:8,native_temp_low:2}]}};
+  const zone={offsetTop:73,offsetLeft:7,offsetWidth:96,offsetHeight:124};
+  const cards=[0,120].map(offsetLeft=>({offsetLeft,offsetTop:0,offsetWidth:112,clientTop:1,clientLeft:1,querySelector:()=>zone}));
+  const ctx={setTransform(){},clearRect(){},beginPath(){},moveTo(x,y){points.push([x,y]);},bezierCurveTo(){},stroke(){}};
+  const canvas={parentElement:{clientWidth:232},style:{},getContext:()=>ctx};
+  i.shadowRoot={querySelector:()=>canvas,querySelectorAll:()=>cards};
+  i._drawForecastCurves();
+  assert.equal(canvas.style.top,'74px'); assert.equal(canvas.style.width,'232px'); assert.equal(canvas.style.height,'124px');
+  assert.deepEqual(points[0],[56,26]);
+  assert.deepEqual(points[1],[56,102]);
+});
