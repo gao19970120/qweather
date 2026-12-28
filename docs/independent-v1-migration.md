@@ -66,3 +66,7 @@ HA chooses an existing `new-weather-card.js.gz` when the browser advertises gzip
 
 ### New Weather 1.2.0-beta.5: original light font weights
 - Restore the tablet card's original font family and uniform 350 weight, including numeric values, selected tabs, forecast titles, status and semantic strong tags. Keep the previously verified layout, font sizes, touch targets, forecast curve and data handling unchanged.
+
+### New Weather 1.2.0-beta.6: hourly temperature and feels-like curves
+- Hourly forecasts use a shared temperature range for actual/forecast air temperature and v1 feels-like temperature. Orange solid circle vs lavender dashed hollow diamond, with an inline legend and upper/lower labels that separate on crossing and overlap.
+- Remove the duplicate hourly feels-like header, devote that space to the plot; missing values have no marker and break the series. Repaint includes feels-like changes. Daily and minute charts, font weight 350, source/API cadence and history remain unchanged.

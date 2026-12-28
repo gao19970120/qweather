@@ -140,7 +140,7 @@ test('tablet forecast date/time and temperature captions form one large button',
   assert.match(d,/class="forecast-rain-probability">昼95%/);
   assert.match(d,/最大阵风|昼阵风/); assert.match(d,/123.5km\/h/);
   const h=i._renderForecastItem({...daily,datetime:todayString()+' 12:00',apparent_temperature:-12.3},range,'hourly');
-  assert.match(h,/class="forecast-time">12:00/); assert.match(h,/class="forecast-temp-caption"><span>体感<\/span><strong>-12.3°/);
+  assert.match(h,/class="forecast-time">12:00/); assert.match(h,/class="temp-label feels label-below">-12.3°/); assert.doesNotMatch(h,/forecast-temp-caption/);
   const m=i._renderForecastItem(daily,range,'minutely');
   assert.doesNotMatch(m,/forecast-detail-trigger|forecast-temp-caption/);
   i.entity={attributes:{daily_forecast:Array.from({length:7},()=>daily)}};
@@ -179,4 +179,50 @@ test('tablet keeps the original 350 font weight throughout, including semantic s
   assert.ok(weights.every(weight=>weight==='350'));
   assert.match(css,/strong, b\s*\{\s*font-weight: 350;/);
   assert.match(css,/font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;/);
+});
+
+test('hourly curves use a common range, explicit missing values and noncolliding label sides', () => {
+  const i=card();
+  const rows=[{native_temperature:4,apparent_temperature:-6},{native_temperature:8,apparent_temperature:10},
+    {native_temperature:0,apparent_temperature:null},{native_temperature:2,apparent_temperature:2}];
+  assert.deepEqual(JSON.parse(JSON.stringify(i._getTemperatureRange(rows,'hourly'))),{min:-6,max:10,range:16});
+  assert.equal(i._getTemperatureRange(rows,'daily').min,0);
+  assert.equal(i._getTemperatureRange(rows,'minutely').max,8);
+  assert.equal(i._hourlyLabelSides(4,4).air,'label-above');
+  assert.equal(i._hourlyLabelSides(4,4).feels,'label-below');
+  assert.equal(i._hourlyLabelSides(4,5).air,'label-below');
+  assert.equal(i._hourlyLabelSides(4,5).feels,'label-above');
+  assert.equal(i._hourlyLabelSides(null,0).feels,'label-above');
+  const r=i._getTemperatureRange(rows,'hourly');
+  const h=i._renderForecastItem({...rows[3],datetime:todayString()+' 13:00'},r,'hourly');
+  assert.match(h,/temp-dot feels/); assert.match(h,/temp-label hourly label-above/); assert.match(h,/temp-label feels label-below/);
+  const missing=i._renderForecastItem({...rows[2],datetime:todayString()+' 14:00'},r,'hourly');
+  assert.doesNotMatch(missing,/temp-dot feels/);
+  i.entity={attributes:{hourly_forecast:rows}};
+  assert.match(i._renderHourlyLegend(),/气温/); assert.match(i._renderHourlyLegend(),/体感温度/);
+  i.entity={attributes:{hourly_forecast:[rows[2]]}};
+  assert.match(i._renderHourlyLegend(),/暂无/);
+});
+test('hourly draws solid air and dashed feels-like, breaks gaps, and redraws when only feels-like changes', () => {
+  const i=card(); i.forecastMode='hourly';
+  const rows=[
+    {datetime:todayString()+' 11:00',native_temperature:4,apparent_temperature:4},
+    {datetime:todayString()+' 12:00',native_temperature:5,apparent_temperature:null},
+    {datetime:todayString()+' 13:00',native_temperature:6,apparent_temperature:7},
+    {datetime:todayString()+' 14:00',native_temperature:7,apparent_temperature:3},
+  ];
+  i.entity={attributes:{hourly_forecast:rows}};
+  const zone={offsetTop:55,offsetLeft:7,offsetWidth:96,offsetHeight:142};
+  const cards=[0,120,240,360].map(offsetLeft=>({offsetLeft,offsetTop:0,offsetWidth:112,clientTop:1,clientLeft:1,querySelector:()=>zone}));
+  const strokes=[];let dash=[],moves=0,beziers=0;
+  const ctx={setTransform(){},clearRect(){},beginPath(){moves=beziers=0;},moveTo(){moves++;},bezierCurveTo(){beziers++;},
+    setLineDash(value){dash=Array.from(value);},stroke(){strokes.push({dash:[...dash],moves,beziers});}};
+  const canvas={parentElement:{clientWidth:472},style:{},getContext:()=>ctx};
+  i.shadowRoot={querySelector:()=>canvas,querySelectorAll:()=>cards};
+  i._drawForecastCurves();
+  assert.equal(canvas.style.height,'142px');
+  assert.deepEqual(strokes,[{dash:[],moves:1,beziers:3},{dash:[6,5],moves:2,beziers:1}]);
+  i._drawForecastCurves();assert.equal(strokes.length,2);
+  rows[0].apparent_temperature=2;
+  i._drawForecastCurves();assert.equal(strokes.length,4);
 });

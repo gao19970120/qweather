@@ -1,4 +1,4 @@
-console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.5   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
+console.info("%c 天气卡片 \n%c   independent 1.2.0-beta.6   ", "color: red; font-weight: bold; background: black", "color: white; font-weight: bold; background: black");
 import { LitElement, html, css } from "https://unpkg.com/lit-element@2.4.0/lit-element.js?module";
 
 class XiaoshiWeatherPhoneEditor extends LitElement {
@@ -4795,6 +4795,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         --weather-blue: #4aa7ff;
         --weather-cyan: #56d5e9;
         --weather-orange: #ff9b54;
+        --weather-feels-line: #7957bf;
+        --weather-feels-label: #6945a4;
         --weather-green: #46c878;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
         --type-label: 13px;
@@ -4846,6 +4848,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       }
 
       .weather-shell.dark {
+        --weather-feels-line: #dccbff;
+        --weather-feels-label: #f0e8ff;
         --weather-glass-bg: rgba(24, 35, 52, 0.58);
         --weather-glass-strong: rgb(127 194 229 / 72%);
         --weather-glass-soft: rgba(255, 255, 255, 0.12);
@@ -5377,6 +5381,73 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         transition: none;
       }
 
+      /* Hourly temperature shares the same chart scale with feels-like.
+         Remove the redundant header reading and use the freed space in the plot. */
+      .forecast-card.hourly-forecast-card {
+        grid-template-rows: 48px 150px 38px 38px 50px;
+      }
+
+      .forecast-legend {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 5px 15px;
+        color: var(--weather-text);
+        font-size: 13px;
+        font-weight: 350;
+        line-height: 1.3;
+      }
+
+      .forecast-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+
+      .forecast-legend-swatch {
+        display: inline-block;
+        position: relative;
+        width: 28px;
+        height: 12px;
+        flex: 0 0 28px;
+        color: var(--weather-orange);
+      }
+
+      .forecast-legend-swatch::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 5px;
+        border-top: 2px solid currentColor;
+      }
+
+      .forecast-legend-swatch::after {
+        content: "";
+        position: absolute;
+        left: 11px;
+        top: 3px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      .forecast-legend-swatch.feels { color: var(--weather-feels-line); }
+      .forecast-legend-swatch.feels::before { border-top-style: dashed; }
+      .forecast-legend-swatch.feels::after {
+        box-sizing: border-box;
+        width: 8px;
+        height: 8px;
+        top: 2px;
+        border: 1.5px solid currentColor;
+        border-radius: 0;
+        background: transparent;
+        transform: rotate(45deg);
+      }
+
       .forecast-card.current-day {
         background:
           linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06) 44%, rgba(255, 255, 255, 0.02) 100%),
@@ -5521,6 +5592,29 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         background: var(--weather-green);
       }
 
+      /* Larger hollow diamond remains visible around the filled air-temperature
+         circle even when both values have exactly the same coordinates. */
+      .temp-dot.feels {
+        background: transparent;
+        box-shadow: none;
+        border-radius: 0;
+        z-index: 4;
+      }
+
+      .temp-dot.feels::before {
+        box-sizing: border-box;
+        content: "";
+        position: absolute;
+        top: -2px;
+        left: -2px;
+        width: 12px;
+        height: 12px;
+        border: 1.6px solid var(--weather-feels-line);
+        transform: rotate(45deg);
+        background: transparent;
+        border-radius: 1px;
+      }
+
       .temp-label {
         position: absolute;
         left: 50%;
@@ -5555,6 +5649,18 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         color: var(--weather-green);
         top: -21px;
       }
+
+      .temp-label.feels {
+        color: var(--weather-feels-label);
+        top: 10px;
+        text-shadow: 0 1px 2px rgba(26, 49, 65, 0.25);
+      }
+
+      .temp-label.hourly.label-below,
+      .temp-label.feels.label-below { top: 10px; }
+
+      .temp-label.hourly.label-above,
+      .temp-label.feels.label-above { top: -21px; }
 
       .rain-label {
         align-self: center;
@@ -6524,24 +6630,33 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _getTemperatureRange(data, mode = this.forecastMode) {
     const temps = [];
     data.forEach(item => {
-      if (mode === 'daily') {
-        temps.push(parseFloat(item.native_temperature), parseFloat(item.native_temp_low));
-      } else {
-        temps.push(parseFloat(item.native_temperature));
-      }
+      temps.push(this._metricNumber(item.native_temperature));
+      if (mode === 'daily') temps.push(this._metricNumber(item.native_temp_low));
+      if (mode === 'hourly') temps.push(this._metricNumber(item.apparent_temperature));
     });
-    const clean = temps.filter(value => !Number.isNaN(value));
-    if (clean.length === 0) return { min: 0, max: 1, range: 1 };
+    const clean = temps.filter(value => value !== null);
+    if (!clean.length) return { min: 0, max: 1, range: 1 };
     const min = Math.min(...clean);
     const max = Math.max(...clean);
     return { min, max, range: Math.max(max - min, 1) };
   }
 
-  _tempTop(value, range) {
-    const temp = parseFloat(value);
-    if (Number.isNaN(temp)) return 58;
-    const top = ((range.max - temp) / range.range) * 76 + 22;
-    return Math.max(22, Math.min(top, 98));
+  _tempTop(value, range, mode = this.forecastMode) {
+    const temp = this._metricNumber(value);
+    if (temp === null) return 58;
+    const span = mode === 'hourly' ? 92 : 76;
+    const top = ((range.max - temp) / range.range) * span + 22;
+    return Math.max(22, Math.min(top, span + 22));
+  }
+
+  _hourlyLabelSides(air, feels) {
+    const t = this._metricNumber(air);
+    const f = this._metricNumber(feels);
+    // Always label the upper point above and lower point below. At identical
+    // values, keep air above and feels-like below. Missing stays missing.
+    return t !== null && f !== null && f > t
+      ? {air: 'label-below', feels: 'label-above'}
+      : {air: 'label-above', feels: t === null ? 'label-above' : 'label-below'};
   }
 
   _formatForecastTime(datetime, mode) {
@@ -6664,11 +6779,16 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const valueSignature = data.map(item => [
       item.datetime || '',
       item.native_temperature ?? '',
-      item.native_temp_low ?? ''
+      item.native_temp_low ?? '',
+      this.forecastMode === 'hourly' ? (item.apparent_temperature ?? '') : ''
     ].join(':')).join('|');
     const layoutSignature = cards.map(item => `${item.offsetLeft},${item.offsetWidth},${item.offsetTop}`).join('|');
+    const feelsColor = typeof getComputedStyle === 'function'
+      ? getComputedStyle(canvas).getPropertyValue('--weather-feels-line').trim() || '#dccbff'
+      : '#dccbff';
     const signature = [
       this.forecastMode,
+      feelsColor,
       Math.round(totalWidth),
       zoneHeight, zoneTop,
       dpr,
@@ -6687,9 +6807,9 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const range = this._getTemperatureRange(data);
     const makePoints = key => data.map((item, index) => ({
       x: cards[index].offsetLeft + cards[index].clientLeft + zones[index].offsetLeft + zones[index].offsetWidth / 2,
-      y: this._metricNumber(item[key]) === null ? null : cards[index].offsetTop + cards[index].clientTop + zones[index].offsetTop - zoneTop + this._tempTop(item[key], range) + 4
+      y: this._metricNumber(item[key]) === null ? null : cards[index].offsetTop + cards[index].clientTop + zones[index].offsetTop - zoneTop + this._tempTop(item[key], range, this.forecastMode) + 4
     }));
-    const draw = (points, color) => {
+    const draw = (points, color, dash = []) => {
       if (points.length < 2) return;
       ctx.beginPath();
       let prev = null;
@@ -6703,12 +6823,14 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
         prev = point;
       }
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2.4;
+      ctx.setLineDash?.(dash);
+      ctx.lineWidth = dash.length ? 2.2 : 2.4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.shadowColor = color;
-      ctx.shadowBlur = 5;
+      ctx.shadowBlur = dash.length ? 0 : 5;
       ctx.stroke();
+      ctx.setLineDash?.([]);
       ctx.shadowBlur = 0;
     };
     if (this.forecastMode === 'daily') {
@@ -6716,6 +6838,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
       draw(makePoints('native_temp_low'), 'rgba(74, 167, 255, 0.82)');
     } else {
       draw(makePoints('native_temperature'), this.forecastMode === 'minutely' ? 'rgba(70, 200, 120, 0.86)' : 'rgba(255, 155, 84, 0.86)');
+      if (this.forecastMode === 'hourly') draw(makePoints('apparent_temperature'), feelsColor, [6, 5]);
     }
   }
 
@@ -6818,7 +6941,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
                   </button>
                 `)}
               </div>
-              <div class="minutely-summary">${attrs.minutely_summary || '暂无分钟降水摘要'}</div>
+              ${this.forecastMode === 'hourly' ? this._renderHourlyLegend() : html`<div class="minutely-summary">${attrs.minutely_summary || '暂无分钟降水摘要'}</div>`}
             </div>
 
             ${this._renderForecast()}
@@ -6886,6 +7009,14 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     `;
   }
 
+  _renderHourlyLegend() {
+    const available = this._getForecast('hourly').some(row => this._metricNumber(row.apparent_temperature) !== null);
+    return html`<div class="forecast-legend" aria-label="小时温度曲线图例">
+      <span class="forecast-legend-item"><span class="forecast-legend-swatch" aria-hidden="true"></span>气温</span>
+      <span class="forecast-legend-item"><span class="forecast-legend-swatch feels" aria-hidden="true"></span>体感温度${available ? '' : '（暂无）'}</span>
+    </div>`;
+  }
+
   _renderForecast() {
     const data = this._getForecast();
     if (data.length === 0) {
@@ -6919,6 +7050,8 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
   _renderForecastItem(item, range, mode) {
     const high = item.native_temperature;
     const low = mode === 'daily' ? item.native_temp_low : null;
+    const feels = mode === 'hourly' ? this._metricNumber(item.apparent_temperature) : null;
+    const sides = this._hourlyLabelSides(high, feels);
     const rain = this._metricNumber(item.native_precipitation);
     const rainHeight = this._getRainHeightPercent(rain, mode);
     const text = item.text || item.condition || '';
@@ -6926,7 +7059,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     const bearing = this._metricNumber(item.wind_bearing);
     const wind = `${bearing === null ? '' : this._getWindDirectionIcon(bearing)}${this._metricNumber(windScale) !== null ? ` ${windScale}级` : ''}`.trim();
     const extra = this._forecastV1Summary(item, mode);
-    const tempCaption = extra.temperature === null ? '' : mode === 'daily' ? '均温' : '体感';
+    const tempCaption = mode === 'daily' && extra.temperature !== null ? '均温' : '';
     const tempCaptionValue = extra.temperature === null ? '' : this._metricValue(extra.temperature, '°');
     const probability = extra.probability;
     const rainText = this._precipValue(rain, 'mm');
@@ -6943,7 +7076,7 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
     `;
 
     return html`
-      <div class="forecast-card glass ${this._isCurrentForecastItem(item.datetime, mode) ? 'current-day' : ''}">
+      <div class="forecast-card glass ${mode === 'hourly' ? 'hourly-forecast-card' : ''} ${this._isCurrentForecastItem(item.datetime, mode) ? 'current-day' : ''}">
         ${openDetail ? html`
           <button type="button" class="forecast-heading forecast-detail-trigger" title="点击日期或时间查看详细天气"
             aria-label="${forecastTime} ${forecastDate} 详细天气"
@@ -6951,12 +7084,17 @@ class XiaoshiWeatherPadCardV2 extends XiaoshiWeatherPadCard {
           ` : html`<div class="forecast-heading">${heading}</div>`}
         <div class="temp-zone">
           ${rain !== null && rain > 0 ? html`<div class="rain-fill" style="height: ${rainHeight}%;"></div>` : ''}
-          ${this._metricNumber(high) !== null ? html`<div class="temp-dot ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}" style="top: ${this._tempTop(high, range)}px;">
-            <span class="temp-label ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}">${this._formatTemp(high)}°</span>
+          ${this._metricNumber(high) !== null ? html`<div class="temp-dot ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly'}" style="top: ${this._tempTop(high, range, mode)}px;" title="${mode === 'hourly' ? '气温 ' : ''}${this._formatTemp(high)}°">
+            <span class="temp-label ${mode === 'minutely' ? 'minutely' : mode === 'daily' ? 'high' : 'hourly ' + sides.air}">${this._formatTemp(high)}°</span>
           </div>` : ''}
           ${mode === 'daily' && this._metricNumber(low) !== null ? html`
-            <div class="temp-dot low" style="top: ${this._tempTop(low, range)}px;">
+            <div class="temp-dot low" style="top: ${this._tempTop(low, range, mode)}px;">
               <span class="temp-label low">${this._formatTemp(low)}°</span>
+            </div>
+          ` : ''}
+          ${mode === 'hourly' && feels !== null ? html`
+            <div class="temp-dot feels" style="top: ${this._tempTop(feels, range, mode)}px;" title="体感温度 ${this._formatTemp(feels)}°">
+              <span class="temp-label feels ${sides.feels}">${this._formatTemp(feels)}°</span>
             </div>
           ` : ''}
         </div>
